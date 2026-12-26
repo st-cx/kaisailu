@@ -838,13 +838,14 @@ function alertForm(){
  ${toggle('rules','规则变更','标出受影响的资格、材料、任务和日期。',p.rules)}
  ${toggle('tasks','准备任务','未完成任务在到期前一天、当天和逾期时提醒。',p.tasks)}
  ${toggle('new','关注来源的新公告','备赛中的赛事、相关专业与兴趣、所选校内来源和自选官网。',p.new)}
+  ${toggle('opportunities','今日可核对的比赛','每日最多一条。只选已核到当届公开规则、有相关作品、时间够用的比赛。个人资格需自查。',p.opportunities??p.new)}
  <h3 class="subhead">提前几天提醒</h3>
  <div class="radio-choice multi-choice">${[14,7,3,1,0].map(n=>`<label><input type="checkbox" name="days" value="${n}" ${check(p.days.includes(n))}><span>${n?n+' 天前':'截止当天'}</span></label>`).join('')}</div>
  <p class="muted later-sm">未给出具体时刻时，不推断截止时刻。只读到旧通知时暂停原报名倒计时。</p>
  <div class="fields later">
  ${field('免打扰开始',textInput('quiet_start',p.quiet_start,'','type="time" required'))}
  ${field('免打扰结束',textInput('quiet_end',p.quiet_end,'','type="time" required'))}
- ${field('普通任务与新公告最早推送',textInput('digest',p.digest,'','type="time" required'))}
+ ${field('普通任务、公告和推荐最早推送',textInput('digest',p.digest,'','type="time" required'))}
  ${field('每天最多几次桌面提醒',textInput('limit',p.limit,'','type="number" min="1" max="12" required'))}
  </div>
  ${note('以上按北京时间计算。相邻 20 分钟的提醒会合并。Windows 的专注助手或系统设置可能阻止弹出，收件箱会保留记录。')}
@@ -996,7 +997,7 @@ function sourcesView(){
 }
 function inboxView(){
  const dates=inbox.items
- const names={rules:'规则待复核',tasks:'备赛任务',deadline:'报名与赛程',news:'新通知',article:'正文更新',test:'通道测试'}
+ const names={rules:'规则待复核',tasks:'备赛任务',deadline:'报名与赛程',news:'新通知',opportunity:'备赛推荐',article:'正文更新',test:'通道测试'}
  return `<div class="toolbar spread"><div><h2>${status.unread?'有 '+status.unread+' 条未读提醒':'提醒都在这里'}</h2><p class="muted">免打扰 ${h(inbox.prefs.quiet_start)} – ${h(inbox.prefs.quiet_end)} · 每日最多 ${inbox.prefs.limit} 次桌面提醒</p></div>
  ${actions(button('allRead','全部已读','check'),button('settings','推送偏好','settings','btn primary','alerts'))}</div>
  <div class="panel inbox-panel">${dates.map(n=>`<div class="notification ${n.seen?'':'unread'}">
@@ -1280,7 +1281,7 @@ async function extra(action,id,node){
  case 'openAlert':{
   const n=inbox.items.find(x=>x.id===id);await request('inbox',{op:'seen',id});await refresh()
   if(id.startsWith('revision-')||id.startsWith('new-'))await openArticle(id.startsWith('revision-')?id.split('-')[1]:id.slice(4))
-  else if(n.event)await showEvent(n.event,'plan')
+  else if(n.event)await showEvent(n.event,n.kind==='opportunity'?'verdict':'plan')
   break
  }
  case 'testNotification':

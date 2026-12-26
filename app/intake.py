@@ -40,7 +40,7 @@ def readable(s):
 def classify(title):
     if CORRECTION.search(title) or re.search(r'延期|更正|变更|延期至|postponed|amendment|deadline extended',title,re.I):return 'change'
     if AWARD.search(title):return 'award'
-    if re.search(r'赛题原型|征集.{0,80}(?:赛题|合作伙伴|评委|命题单位|合作单位|出题单位)|通报|报名统计|报名.{0,15}按.{0,6}统计|赛前预备会',title):return 'news'
+    if re.search(r'(?:成功参赛|参赛|晋级|录取|报名成功|获奖队伍|公示)名单|赛题原型|征集.{0,80}(?:赛题|合作伙伴|评委|命题单位|合作单位|出题单位)|通报|报名统计|报名.{0,15}按.{0,6}统计|赛前预备会',title):return 'news'
     if re.search(r'总决赛|晋级名单|晋级通知|参赛队伍名单',title) and not re.search(r'公开报名|报名启动|报名入口|招募参赛',title):return 'news'
     if re.search(r'招标|征集(?:学生)?赛题|赛题(?:服务费|征集|征询)|赛事承办|招募(?:合作|承办)单位|参赛手册|参赛总结|获奖证书',title):return 'news'
     if re.search(r'征集.{0,80}(?:技术需求|企业需求|项目需求|承办单位|评审专家)|(?:组织|招募).{0,12}评委|评审工作安排|师资培训',title):return 'news'
@@ -224,6 +224,8 @@ def ingest(c,source,item,local=False,at=None):
     body=readable(item.get('content',''))
     ident=item.get('id') or fingerprint([url] if url else [source['id'],item['title']])
     old=c.execute('SELECT * FROM articles WHERE id=?',(ident,)).fetchone()
+    if not local and item.get('kind') in ('news','award') and not (old and old['content'] and not body):
+        c.execute("UPDATE notifications SET active=0 WHERE id=? AND active=1",('new-'+ident,))
     if old and not body and old['content']:
         if norm(item['title'])!=norm(old['title']) and classify(item['title'])=='change':
             body=old['content']
@@ -267,7 +269,8 @@ def ingest(c,source,item,local=False,at=None):
         elif stage in ('new','enriched') and fresh and prefs['new'] and (body or (kind=='change' and monitored)):
             p=get(c,'profile')
             campus=source.get('kind')=='campus'
-            if (not campus or p['school']=='wyu') and (monitored or source.get('origin')=='user' or campus or fit(item['title'],p)):
+            has_basis=bool(item.get('published') or monitored or source.get('origin')=='user' or signal=='dated')
+            if has_basis and (not campus or p['school']=='wyu') and (monitored or source.get('origin')=='user' or campus or fit(item['title'],p)):
                 label='备赛相关的变更，请核对' if kind=='change' else '发现新通知，待核对'
                 notify(c,alert_id,'news',event,label,item['title'][:120],1,ts)
     return ident,stage

@@ -114,6 +114,7 @@ def admission(d,profile,reserved,now):
             shortage=impact
             date_of=point
     if shortage<15:return
+    d['work']['shortfall_minutes']=shortage
     h=ceil(shortage/30)/2
     d['score']=max(0,d['score']-min(24,5+int(h)))
     d['reasons'].insert(0,f'与已选备赛共享时间，到 {date_of:%m 月 %d 日} 预计会多缺 {h:g} 小时')

@@ -343,6 +343,8 @@ class Board:
 
     def sync_alerts(self,c):
         prefs=get(c,'alerts')
+        from recommend_alerts import sync
+        sync(c,self,prefs)
         rows=alerts(self.plans,dict(alerts=prefs,seen=[]),self.now)
         keys={p['plan']['id']:p['d']['key'] for p in self.plans}
         by_name={p['plan']['title']:p['d']['key'] for p in self.plans}

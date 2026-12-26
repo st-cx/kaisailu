@@ -164,7 +164,7 @@ def discover(store):
         visited=get(c,'project_scan_id','')
     rows=index_rows(path)
     focus=[b.rows[k] for k in dict.fromkeys([*b.plan_map,*ADAPTERS]) if k in b.rows and b.rows[k]['state'] not in ('other','closed','ineligible')]
-    sig=fingerprint(['v1.1.0.6',rows,sorted(b.plan_map),[(d['key'],d['tags'],d['state']) for d in focus],b.profile['major'],b.profile['interests']])
+    sig=fingerprint(['v1.1.1.6',rows,sorted(b.plan_map),[(d['key'],d['tags'],d['state']) for d in focus],b.profile['major'],b.profile['interests']])
     if sig==visited:return {'cached':True,'detail':'已检查本机索引，项目与参赛方向没有变化'}
     public=[r for r in rows if r.get('status')=='已定位使用入口' and r.get('file_count',0) and not re.search(
         r'隐私|验证码|聊天记录|身份证|本人照片|面试|简历|通信录|支付|发票|课表|恋爱|病历|个人资料|个人信息|个人情况|人脸|转账|账户|微信|通讯录|刷课|题库答案|路由|签到|电脑维护|网盘|监控|服务器|VPS|密码|考勤|远控|开赛路|日志|远程|代理|数据恢复|个人主页|内网|命令行|安装包|系统配置|设置备份|vpn|proxy|credential|ssh|cookie|provider|password|passport|patcher|desktop|rustdesk|magpie',

@@ -43,7 +43,7 @@ def deliver(store,tray,now=None,suppress=False,os_state=None):
             n,last=c.execute("""SELECT count(DISTINCT sent),coalesce(max(sent),0) FROM notifications
                  WHERE sent>=? AND kind!='test'""",(start,)).fetchone()
             if n>=pref['limit'] or last>ts-1200:return 0
-            pending=[r for r in pending if r['kind'] not in ('tasks','news') or
+            pending=[r for r in pending if r['kind'] not in ('tasks','news','opportunity') or
                      now.strftime('%H:%M')>=pref['digest'] or r['snooze']>0]
             if not pending:return 0
     first=pending[0]
@@ -190,7 +190,12 @@ class Manager:
         with self.store.db() as c:
             plans=c.execute("SELECT 1 FROM plans LIMIT 1").fetchone()
             old=not plans and c.execute("SELECT 1 FROM notifications WHERE active=1 AND id LIKE 'plan-%' LIMIT 1").fetchone()
-        if plans or old:
+            pending=c.execute("SELECT 1 FROM notifications WHERE active=1 AND kind IN ('news','opportunity') LIMIT 1").fetchone()
+            prefs=get(c,'alerts')
+            opportunities=(prefs.get('opportunities',prefs['new']) and get(c,'profile')['hours']
+                and clock().strftime('%H:%M')>=prefs['digest']
+                and c.execute("SELECT 1 FROM sources WHERE kind='verify' AND status='verified' AND enabled=1 LIMIT 1").fetchone())
+        if plans or old or pending or opportunities:
             board=self.projection.read()
             with self.store.db(True) as c:
                 if board.revision==get(c,'revision'):board.sync_alerts(c)

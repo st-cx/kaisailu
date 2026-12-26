@@ -40,11 +40,13 @@ def setting(c,p):
             return t
         days=sorted(set(number(x,0,30) for x in v['days']),reverse=True)
         value=dict(rules=bool(v['rules']),tasks=bool(v['tasks']),new=bool(v['new']),desktop=bool(v['desktop']),
+            opportunities=bool(v.get('opportunities',old.get('opportunities',v['new']))),
             private=bool(v['private']),limit=number(v['limit'],1,12),days=days,quiet_start=hm('quiet_start'),
             quiet_end=hm('quiet_end'),digest=hm('digest'))
         if old['desktop']!=value['desktop']:
             c.execute('UPDATE notifications SET sent=? WHERE sent=0',(stamp(),))
         if not value['new']:c.execute("UPDATE notifications SET active=0 WHERE kind='news'")
+        if not value['opportunities']:c.execute("UPDATE notifications SET active=0 WHERE kind='opportunity'")
         if not value['rules']:c.execute("UPDATE notifications SET active=0 WHERE kind='article'")
     elif name=='ai':
         value=intelligence.update_config(v,old)
@@ -370,5 +372,5 @@ def dispatch(store,action,p):
             'article':article_action,'ai':request_ai,'inbox':notify_action}.get(action)
         if fn is None:raise ValueError('不支持的操作')
         value=fn(c,p)
-        if action in ('plan','check','settings','article'):Board(c).sync_alerts(c)
+        if action in ('plan','check','settings','article','source','project'):Board(c).sync_alerts(c)
         return value

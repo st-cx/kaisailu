@@ -19,7 +19,7 @@ from core.contest_hot import CHINA
 HOME = Path(__file__).resolve().parent
 ASSETS = HOME/'resources'
 WEB = HOME/'web'
-VERSION = '1.1.0'
+VERSION = '1.1.1'
 LOCAL_GATEWAY = 'http://127.0.0.1:3425/v1'
 MODEL = 'group/kaisailu'
 
@@ -66,7 +66,7 @@ DEFAULTS={
  'profile':dict(school='national',school_name='',school_region='mainland',major='',grade=0,level='',degree='',skill=0,hours=0,busy_until='',interests=[],weekdays=[],study_time=''),
  'ai':dict(enabled=False,base=LOCAL_GATEWAY,model=MODEL,protocol='auto',auto=True,daily=6,
            routes={'discovery':'','extract':'','advice':''},secret='',use_gateway=True),
- 'alerts':dict(rules=True,tasks=True,new=True,desktop=True,days=[7,3,1,0],quiet_start='22:30',quiet_end='08:00',private=True,limit=4,digest='09:00'),
+ 'alerts':dict(rules=True,tasks=True,new=True,opportunities=True,desktop=True,days=[7,3,1,0],quiet_start='22:30',quiet_end='08:00',private=True,limit=4,digest='09:00'),
  'performance':dict(auto=True,pause_until=0,battery=True,fullscreen=True,cpu=65,mode='balanced',max_mb=64,interval=8),
 }
 
@@ -272,6 +272,22 @@ class Store:
                     if day>clock(row['first_seen']).date().isoformat():day=''
                     c.execute("UPDATE articles SET published=? WHERE id=?",(day,row['id']))
                 put(c,'article_dates_v2',True)
+            alerts=get(c,'alerts')
+            if 'opportunities' not in alerts:
+                put(c,'alerts',dict(alerts,opportunities=alerts['new']))
+            if not get(c,'alert_review_v1',False):
+                # Keep the original document, delivery and read timestamps for the audit trail.
+                from intake import classify
+                from analysis_queue import cancel
+                for item in c.execute("""SELECT a.id,a.title FROM articles a JOIN sources s ON s.id=a.source
+                        WHERE a.local=0 AND a.kind='call' AND s.origin='builtin' AND s.kind!='verify'
+                        AND (a.title LIKE '%名单%' OR a.title LIKE '%赛前%' OR a.title LIKE '%结果%')""").fetchall():
+                    if classify(item['title']) in ('news','award'):
+                        c.execute("UPDATE articles SET kind=? WHERE id=?",(classify(item['title']),item['id']))
+                cancel(c,"subject IN (SELECT id FROM articles WHERE kind='news')",(), '已转为一般赛务消息，停止自动分析')
+                put(c,'alert_review_v1',True)
+            from recommend_alerts import retire_news
+            retire_news(c,clock())
             # Retain old history but retire one redundant built-in landing page.
             c.execute("""UPDATE sources SET enabled=0,detail='已合并至挑战杯共享来源'
                        WHERE id='list-yiri-dir-3' AND origin='builtin' AND enabled=1""")
