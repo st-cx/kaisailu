@@ -81,6 +81,19 @@ class Agenda(Storage):
         self.assertFalse(summary['available'])
         self.assertNotIn(key,self.board().dashboard()['soon'])
 
+    def test_day_log_is_opt_in_and_matches_aggregate(self):
+        from store import stamp
+        t=stamp()
+        with self.s.db(True) as c:
+            c.executemany("INSERT INTO runs(source,at,status,detail) VALUES(?,?,?,?)",
+                         [('demo',t-i,'verified' if i%5==0 else 'timeout','记录') for i in range(349)]
+                         +[('demo',t-90000,'historic','昨日')])
+            self.assertEqual(len(registry(Mock(),c)['runs']),70)
+            data=registry(Mock(),c,recent_runs=True)
+            self.assertTrue(data['recent_runs'])
+            self.assertEqual(len(data['runs']),349)
+            self.assertEqual(data['outcomes'],{'verified':70,'timeout':279})
+            self.assertEqual(data['stats']['confirmed'],70)
     def test_counts_are_exactly_the_rows_shown(self):
         with self.s.db(True) as c:
             for i,(status,checked) in enumerate([('timeout',1),('verified',1),('partial',1),('historic',1),('empty',1),('ready',0)]):

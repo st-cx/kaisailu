@@ -70,9 +70,10 @@ def commitments(views,now):
                            first=todo[0]['key'],fraction=len(todo),active=d['state']=='open'))
     return sorted(result,key=lambda x:(x['end'],x['key']))
 
-def week(profile,views,now):
+def week(profile,views,now,*,include_empty=False):
+    """Opt in to viewing free time before the user adds their first event."""
     active=commitments(views,now)
-    if not active or not profile.get('hours'):return None
+    if (not active and not include_empty) or not profile.get('hours'):return None
     begin=now.astimezone(CHINA).date()
     result=[]
     requested=sum(x['minutes'] for x in active)
@@ -89,7 +90,7 @@ def week(profile,views,now):
             label=''
             if profile.get('study_time'):
                 label=(window[0]+timedelta(minutes=used)).strftime('%H:%M')
-            sessions.append(dict(event=p['key'],name=p['name'],minutes=length,start=label))
+            sessions.append(dict(event=p['key'],name=p['name'],minutes=length,start=label,first_task=p['task']))
             used+=length
             p['minutes']-=length
         result.append(dict(date=day.isoformat(),available=available,used=used,sessions=sessions))

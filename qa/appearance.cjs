@@ -2,7 +2,7 @@ const {chromium}=require(process.env.KSL_PLAYWRIGHT||'playwright')
 const assert=require('node:assert/strict')
 const os=require('node:os')
 os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL)
-const u=process.env.KSL_URL||'http://127.0.0.1:18770'
+const u=process.env.KSL_URL||'http://127.0.0.1:18768'
 assert(/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(u))
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-first-run','--disable-extensions','--disable-sync','--disable-background-networking','--disable-gpu','--mute-audio']})
@@ -23,9 +23,11 @@ assert(/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(u))
    page.setDefaultTimeout(7200)
    await page.goto(u+'/#today')
    await l('.hero').waitFor()
-   assert((await api('status')).offline)
+   const env=await api('status')
+   assert(env.offline&&!env.tray)
    const before=await api('board'),skin=await api('appearance')
-   assert.equal((await api('settings')).version,'1.2.0')
+   assert.equal(before.profile.school_name,'示例大学')
+   assert.equal((await api('settings')).version,'1.3.0')
    const goto=async target=>{
      await page.evaluate(t=>{location.hash=t},target)
      await page.waitForFunction(t=>document.querySelector('#page').dataset.page===t&&!document.querySelector('#content .busy'),target)

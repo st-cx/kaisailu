@@ -344,7 +344,9 @@ def request_ai(c,p):
 
 def notify_action(c,p):
     op=p['op']
-    if op=='all':c.execute('UPDATE notifications SET seen=? WHERE active=1 AND seen=0',(stamp(),))
+    if op=='all':
+        now=stamp()
+        c.execute('UPDATE notifications SET seen=? WHERE active=1 AND seen=0 AND snooze<=?',(now,now))
     elif op=='seen':c.execute('UPDATE notifications SET seen=? WHERE id=?',(stamp(),p['id']))
     elif op=='snooze':
         delay=number(p.get('minutes',60),5,1440)

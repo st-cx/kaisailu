@@ -10,8 +10,8 @@ using System.Drawing;
 using System.Text;
 [assembly: AssemblyTitle("安装开赛路 · 本机备赛助手")]
 [assembly: AssemblyProduct("开赛路")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 internal static class Installer {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
@@ -21,8 +21,8 @@ internal static class Installer {
     static string Extract(string parent) {
         string root=Path.GetFullPath(parent);
         Directory.CreateDirectory(root);
-        string build=Path.Combine(root,"1.2.0");
-        for (int i=2; Directory.Exists(build)||File.Exists(build); i++) build=Path.Combine(root,"1.2.0-"+i.ToString());
+        string build=Path.Combine(root,"1.3.0");
+        for (int i=2; Directory.Exists(build)||File.Exists(build); i++) build=Path.Combine(root,"1.3.0-"+i.ToString());
         string scratch=Path.Combine(root,"install-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
         string prefix=Path.GetFullPath(scratch)+Path.DirectorySeparatorChar;

@@ -47,6 +47,27 @@ class DispatchTest(Storage):
     def test_read_suppression(self):
         self.put_alerts();self.op('inbox',op='all')
         self.assertFalse(deliver(self.s,self.tray,NOW,os_state=5))
+    def test_bulk_read_does_not_cancel_snoozes(self):
+        from service import inbox_page
+        self.put_alerts(2)
+        with self.s.db() as c:key=c.execute('SELECT id FROM notifications LIMIT 1').fetchone()[0]
+        self.op('inbox',op='snooze',id=key,minutes=60)
+        self.op('inbox',op='all')
+        with self.s.db() as c:
+            row=inbox_page(c,{'view':'later'},self.now)
+            self.assertEqual(row['counts'],{'all':2,'unread':0,'later':1})
+            self.assertEqual(row['items'][0]['id'],key)
+            self.assertEqual(inbox_page(c,{'view':'unread'},self.now+3600)['items'][0]['id'],key)
+        self.assertTrue(deliver(self.s,self.tray,NOW+timedelta(hours=1),os_state=5))
+    def test_inbox_filters_before_paging(self):
+        from service import inbox_page
+        self.put_alerts(105)
+        with self.s.db() as c:
+            pages=[inbox_page(c,dict(view='unread',page=p),self.now) for p in ('1','2','9')]
+            self.assertEqual([p['page'] for p in pages],[1,2,3])
+            self.assertEqual([len(p['items']) for p in pages],[50,50,5])
+            self.assertEqual(len({r['id'] for p in pages for r in p['items']}),105)
+            self.assertRaises(ValueError,inbox_page,c,dict(view='other'),self.now)
     def test_defer_then_send(self):
         self.put_alerts()
         with self.s.db() as c:key=c.execute('SELECT id FROM notifications').fetchone()[0]

@@ -6,6 +6,16 @@ from core.studio_plan import tasks_for
 class Windows(unittest.TestCase):
     def setUp(self):self.weekend=profile(hours=6,weekdays=[5,6],study_time='18:00',busy_until='2027-01-01')
     def to(self,raw,only=False):return allotted(self.weekend,NOW,datetime.fromisoformat(raw).replace(tzinfo=CHINA),only)
+    def test_preview_separates_free_time_from_allocations(self):
+        prefs=profile(hours=6,weekdays=[5,6],study_time='18:00')
+        self.assertIsNone(week(prefs,[],NOW))
+        w=week(prefs,[],NOW,include_empty=True)
+        self.assertEqual([d['available'] for d in w['days']],[180,180,0,0,0,0,0])
+        self.assertEqual((w['total'],w['allocated'],w['demand']),(360,0,0))
+        self.assertTrue(all(not d['sessions'] for d in w['days']))
+    def test_no_invented_free_time(self):
+        self.assertIsNone(week(profile(hours=0),[],NOW,include_empty=True))
+        self.assertEqual(week(self.weekend,[],NOW,include_empty=True)['total'],0)
     def test_finals_week(self):self.assertEqual(self.to('2027-01-01T23:59'),0)
     def test_before_time_window(self):self.assertEqual(self.to('2027-01-02T17:59'),0)
     def test_only_time_before_day(self):self.assertEqual(self.to('2027-01-02T23:59',True),0)
@@ -37,6 +47,16 @@ class Windows(unittest.TestCase):
         self.assertEqual(d['score'],42)
 
 class WeekPlans(Storage):
+    def test_dashboard_only_previews_an_empty_week(self):
+        self.op('settings',name='profile',value=profile(hours=6,weekdays=[5,6],study_time='18:00'))
+        b=self.board().dashboard()
+        self.assertEqual(b['free_week']['total'],360)
+        self.assertIsNone(b['week'])
+        self.assertFalse(b['plans'])
+        self.plan(event='guide-20')
+        b=self.board().dashboard()
+        self.assertIsNone(b['free_week'])
+        self.assertTrue(b['week']['days'][0]['sessions'][0]['first_task'])
     def test_plan_time_only_once(self):
         self.op('settings',name='profile',value=profile(hours=6,weekdays=[5,6],study_time='18:00'))
         self.plan(event='guide-14');self.plan(event='guide-20')

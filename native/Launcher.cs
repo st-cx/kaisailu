@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("开赛路 · 本机备赛助手")]
 [assembly: AssemblyProduct("开赛路")]
 [assembly: AssemblyCompany("开赛路")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 internal static class Launcher {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]

@@ -19,7 +19,7 @@ from core.contest_hot import CHINA
 HOME = Path(__file__).resolve().parent
 ASSETS = HOME/'resources'
 WEB = HOME/'web'
-VERSION = '1.2.0'
+VERSION = '1.3.0'
 LOCAL_GATEWAY = 'http://127.0.0.1:3425/v1'
 MODEL = 'group/kaisailu'
 

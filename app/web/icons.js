@@ -1,4 +1,10 @@
 const paths={
+ compare:'M3 5h7v14H3zM14 5h7v14h-7z',
+ expand:'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',
+ rows:'M4 6h16M4 12h16M4 18h16',
+ minus:'M5 12h14',
+ enter:'M20 5v10H4m5-5-5 5 5 5',
+ back:'M4 10h11a5 5 0 1 1 0 10h-3M10 4l-6 6 6 6',
  moon:'M21 13.1A9.1 9.1 0 1 1 10.9 3 7.8 7.8 0 0 0 21 13.1Z',
  sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5 M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
  today:'M3 4h7v7H3zM14 4h7v4h-7zM3 15h7v5H3zM14 12h7v8h-7z',

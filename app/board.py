@@ -340,7 +340,9 @@ class Board:
                    conditional=sum(d['state']=='conditional' for d in visible),
                    watched=len(active),changes=sum(bool(v['changes']) for v in active),
                    due=sum(0<=x['days']<=14 for x in close),projects=len(self.data['projects']))
-        return dict(profile=self.profile,stats=stats,leads=self.leads,index=self.index,week=self.week,events=self.items,plans=[plan_display(v,short=True) for v in self.plans],
+        return dict(profile=self.profile,stats=stats,leads=self.leads,index=self.index,week=self.week,
+                    free_week=None if self.week else week(self.profile,[],self.now,include_empty=True),
+                    events=self.items,plans=[plan_display(v,short=True) for v in self.plans],
                     tasks=upcoming[:12],soon=[x['key'] for x in close],conflicts=self.warnings,
                     projects=self.data['projects'],feedback=self.data['feedback'][:12],now=int(self.now.timestamp()))
 

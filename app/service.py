@@ -38,6 +38,24 @@ UNREAD="active=1 AND seen=0 AND snooze<=?"
 SOURCE_LABELS={'ready':'尚未核对','verified':'入口已核','partial':'部分已核','historic':'仅往期或未标日期','document':'核到正文',
     'notices':'发现通知','empty':'未发现通知','dynamic':'需脚本加载','invalid':'内容异常','login':'需要登录','blocked':'不允许采集','restricted':'来源限制',
     'failed':'访问失败','timeout':'访问超时','tls':'安全连接异常','offline':'网络中断','review':'规则待核','cooldown':'冷却中','oversize':'文件过大','paused':'已暂缓'}
+def inbox_page(c,q,now):
+    """Count against the entire local inbox. Snoozed items have their own due-time order."""
+    mode=q.get('view','all')
+    condition={'all':'active=1','unread':UNREAD,'later':'active=1 AND seen=0 AND snooze>?'}
+    if mode not in condition:raise ValueError('未知的提醒分类')
+    row=c.execute("""SELECT count(*),count(CASE WHEN seen=0 AND snooze<=? THEN 1 END),
+                     count(CASE WHEN seen=0 AND snooze>? THEN 1 END)
+                     FROM notifications WHERE active=1""",(now,now)).fetchone()
+    counts=dict(zip(('all','unread','later'),row))
+    size=50 if 'view' in q else 160
+    pages=max(1,(counts[mode]+size-1)//size)
+    page=max(1,min(pages,int(q.get('page') or 1)))
+    order='snooze ASC,created DESC,id' if mode=='later' else 'created DESC,rank ASC,id'
+    args=() if mode=='all' else (now,)
+    rows=c.execute('SELECT * FROM notifications WHERE '+condition[mode]+' ORDER BY '+order+' LIMIT ? OFFSET ?',
+                   args+(size,(page-1)*size))
+    return dict(items=[dict(r) for r in rows],counts=counts,page=page,pages=pages,prefs=get(c,'alerts'),now=now)
+
 def insights(c,event=None,article=None):
     cond='i.article=?' if article is not None else 'i.event=?'
     rows=c.execute(f'''SELECT i.*,a.digest as current_digest FROM insights i LEFT JOIN articles a ON a.id=i.article
@@ -75,7 +93,7 @@ def source_bucket(source,campus):
         return 'no_recent'
     return 'blocked'
 
-def registry(app,c):
+def registry(app,c,*,recent_runs=False):
     sources=[]
     for r in c.execute('SELECT * FROM sources ORDER BY priority DESC,last_at DESC,next_at'):
         sources.append(dict(r))
@@ -84,7 +102,11 @@ def registry(app,c):
                    coalesce(sum(modified),0) as modified,coalesce(sum(cached),0) as cached,
                    coalesce(sum(requests),0) as requests,coalesce(sum(status='verified'),0) as confirmed
                    FROM runs WHERE at>=?""",(since,)).fetchone()
-    runs=c.execute('SELECT * FROM runs ORDER BY id DESC LIMIT 70').fetchall()
+    # Keep list opens cheap. The detailed 24-hour window is loaded only on the log tab.
+    if recent_runs:
+        runs=c.execute('SELECT * FROM runs WHERE at>=? ORDER BY id DESC LIMIT 1600',(since,)).fetchall()
+    else:
+        runs=c.execute('SELECT * FROM runs ORDER BY id DESC LIMIT 70').fetchall()
     outcomes={r[0]:r[1] for r in c.execute("SELECT status,count(*) FROM runs WHERE at>=? GROUP BY status",(since,))}
     queue=c.execute("""SELECT id,kind,subject,state,created,ended,message,
           CASE WHEN kind IN ('collect','read') THEN json_extract(result,'$.status') END AS outcome FROM jobs ORDER BY
@@ -98,8 +120,8 @@ def registry(app,c):
     attempted=[s for s in eligible if s['bucket']!='unseen']
     coverage={key:sum(s['bucket']==key for s in eligible) for key in ('content','no_recent','blocked','unseen')}
     coverage.update(total=len(eligible),attempted=len(attempted),recent=sum(s['last_at']>=since for s in attempted),
-                    checked=sum(s['status']=='verified' and s['valid_at']>stamp()-108000 for s in attempted))
-    return dict(labels=SOURCE_LABELS,sources=sources,stats=dict(stats),coverage=coverage,outcomes=outcomes,runs=[dict(r) for r in runs],reviews=reviews,
+                    checked=sum(s['status']=='verified' and s['valid_at']>=since for s in attempted))
+    return dict(labels=SOURCE_LABELS,sources=sources,stats=dict(stats),coverage=coverage,outcomes=outcomes,runs=[dict(r) for r in runs],recent_runs=recent_runs,reviews=reviews,
                 queue=[dict(r) for r in queue],job_labels=JOB_NAMES,metrics=app.manager.metrics(),
                 used=usage(c),performance=get(c,'performance'),state=service_status(app,c))
 
@@ -182,15 +204,13 @@ class App:
             if route=='cover':return appearance.read_cover(c,q)
             if route=='status':return service_status(self,c)
             if route=='settings':return configuration(self,c)
-            if route=='sources':return registry(self,c)
+            if route=='sources':return registry(self,c,recent_runs=q.get('log')=='1')
             if route=='articles':return dict(items=article_list(c))
             if route=='project-tips':
                 from portfolio import shortlist
                 return dict(items=shortlist(c))
             if route=='article':return one_article(c,q['id'])
-            if route=='inbox':
-                rows=c.execute("SELECT * FROM notifications WHERE active=1 ORDER BY seen=0 DESC,rank ASC,created DESC LIMIT 160")
-                return dict(items=[dict(r) for r in rows],prefs=get(c,'alerts'))
+            if route=='inbox':return inbox_page(c,q,stamp())
             if route=='job':
                 item=c.execute('SELECT id,kind,subject,state,created,started,ended,result,message FROM jobs WHERE id=?',(q['id'],)).fetchone()
                 if not item:raise ValueError('任务记录已结束或已清理')
