@@ -50,6 +50,12 @@ def reviewed(key, fetch, parse=None):
         if len(flat)<170:raise ValueError('未读到完整规则，可能需要脚本加载或登录')
         if STOP.search(re.sub(r'\s+','',unicodedata.normalize('NFKC',body))):
             raise ValueError('发现关闭、暂停或改期提示，暂停报名推荐')
+        if key.startswith('lanqiao-'):
+            # The same file includes a different cutoff for the programming exam.
+            labels='视觉艺术设计赛、数字科技创新赛报名及提交作品时间|报名及作品上传时间'
+            periods=re.findall('(?:'+labels+r'):?(?:20\d{2}年\d{1,2}月\d{1,2}日\d{1,2}:\d{2}[-至])?(20\d{2}年\d{1,2}月\d{1,2}日\d{1,2}:\d{2})',flat)
+            if any(value!='2027年4月26日14:00' for value in periods):
+                raise ValueError('作品赛时间不一致，先核对最新通知')
         if key.startswith('cdec-'):
             dates=set(re.findall(r'(?:截稿日期调整为|截止时间:)(20\d{2}年\d{1,2}月\d{1,2}日\d{1,2}:\d{2})',flat))
             if len(dates)>1:raise ValueError('发现互相冲突的专项日期，暂停推荐')

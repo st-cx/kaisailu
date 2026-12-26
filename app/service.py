@@ -29,6 +29,7 @@ from intake import excerpts,article_changes
 from supervisor import Manager,usage,JOB_NAMES
 from intelligence import public_config,today_count
 import analysis_queue
+import appearance
 from system_info import startup,toggle_startup
 
 TYPES={'.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.html':'text/html; charset=utf-8',
@@ -63,6 +64,17 @@ def configuration(app,c):
         folder=str(active.home),linked=bool(get(c,'project_index')),startup=startup(),
         backups=[p.name for p in sorted((active.home/'备份').glob('*.sqlite3'),key=lambda p:p.stat().st_mtime,reverse=True)[:8]])
 
+def source_bucket(source,campus):
+    if not source['enabled'] or (source['kind']=='campus' and not campus):
+        return 'excluded'
+    if not source['last_at']:
+        return 'unseen'
+    if source['status'] in ('verified','partial','document','notices'):
+        return 'content'
+    if source['status'] in ('historic','empty'):
+        return 'no_recent'
+    return 'blocked'
+
 def registry(app,c):
     sources=[]
     for r in c.execute('SELECT * FROM sources ORDER BY priority DESC,last_at DESC,next_at'):
@@ -79,15 +91,14 @@ def registry(app,c):
          CASE state WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,created DESC LIMIT 25""")
     reviews=[dict(id=k,**v) for k,v in history().items()]
     campus=get(c,'profile')['school']=='wyu'
-    eligible=[s for s in sources if s['enabled'] and (s['kind']!='campus' or campus)]
-    attempted=[s for s in eligible if s['last_at']>0]
-    useful={'verified','partial','document','notices'}
-    coverage=dict(total=len(eligible),attempted=len(attempted),unseen=len(eligible)-len(attempted),
-                  recent=sum(s['last_at']>=since for s in attempted),
-                  content=sum(s['status'] in useful for s in attempted),
-                  checked=sum(s['status']=='verified' and s['valid_at']>stamp()-108000 for s in eligible),
-                  blocked=sum(s['status'] not in useful|{'historic','empty'} for s in attempted),
-                  no_recent=sum(s['status'] in ('historic','empty') for s in attempted))
+    # One classification feeds the counts, graph and drill-down. A checked URL can still be blocked.
+    for source in sources:
+        source['bucket']=source_bucket(source,campus)
+    eligible=[s for s in sources if s['bucket']!='excluded']
+    attempted=[s for s in eligible if s['bucket']!='unseen']
+    coverage={key:sum(s['bucket']==key for s in eligible) for key in ('content','no_recent','blocked','unseen')}
+    coverage.update(total=len(eligible),attempted=len(attempted),recent=sum(s['last_at']>=since for s in attempted),
+                    checked=sum(s['status']=='verified' and s['valid_at']>stamp()-108000 for s in attempted))
     return dict(labels=SOURCE_LABELS,sources=sources,stats=dict(stats),coverage=coverage,outcomes=outcomes,runs=[dict(r) for r in runs],reviews=reviews,
                 queue=[dict(r) for r in queue],job_labels=JOB_NAMES,metrics=app.manager.metrics(),
                 used=usage(c),performance=get(c,'performance'),state=service_status(app,c))
@@ -115,6 +126,7 @@ class App:
         self.dev=dev
         self.view_lock=threading.Lock()
         self._bulk=None
+        self.supplements=list(appearance.local_pages(store)) if not offline and os.name=='nt' else []
         self.epoch=stamp()
         self.host=''
         self.origin=''
@@ -129,6 +141,9 @@ class App:
             data=path.read_bytes()
             if name=='/index.html':
                 from transport import PRIVATE_BLOCKS
+                with self.store.db() as c:
+                    prefs=appearance.theme(c)
+                data=data.replace(b'__SKIN__',prefs['skin'].encode('ascii'))
                 data=data.replace(b'__KAISAILU_TOKEN__',self.token.encode()).replace(b'__LOCAL_BLOCKED_HOSTS__',','.join(PRIVATE_BLOCKS).encode('ascii'))
             tag='"'+hashlib.sha256(data).hexdigest()[:18]+'"'
             self.cache[name]=(data,TYPES[path.suffix],tag,gzip.compress(data,compresslevel=4,mtime=0) if len(data)>1100 else None)
@@ -163,6 +178,8 @@ class App:
                 item.update(insights=insights(c,event=q['id']),trainingWaiting=bool(waiting))
             return item
         with self.store.db() as c:
+            if route=='appearance':return dict(appearance.album(c),pages=self.supplements)
+            if route=='cover':return appearance.read_cover(c,q)
             if route=='status':return service_status(self,c)
             if route=='settings':return configuration(self,c)
             if route=='sources':return registry(self,c)
@@ -184,6 +201,13 @@ class App:
         raise KeyError()
 
     def post(self,path,payload):
+        if path=='open-page':
+            key=choice(payload.get('id'),self.supplements)
+            return appearance.open_local_page(self.store,key)
+        if path=='appearance':
+            result=dict(appearance.save(self.store,payload),pages=self.supplements)
+            self.cache.pop('/index.html',None)
+            return result
         if path=='startup':
             if self.manager.offline:raise ValueError('当前以测试模式运行')
             return toggle_startup(payload.get('enabled') is True)

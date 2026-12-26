@@ -70,5 +70,13 @@
     "kind": "index",
     "event": "guide-11",
     "priority": 42
+  },
+  {
+    "id": "c4-data",
+    "name": "中国高校计算机大赛 · 大数据挑战赛",
+    "url": "https://nercbds.tsinghua.edu.cn/bdc/zytz.html",
+    "kind": "index",
+    "event": "c4-data",
+    "priority": 38
   }
 ]

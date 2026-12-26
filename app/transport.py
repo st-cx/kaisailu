@@ -146,7 +146,11 @@ def read_limited(r,limit,before=None,until=None):
 
 def transport_error(exc):
     if isinstance(exc,FetchError):return exc
-    if isinstance(exc,ssl.SSLError):return FetchError('网站证书或安全连接校验失败','tls')
+    if isinstance(exc,ssl.SSLCertVerificationError):
+        detail={62:'网站证书与访问域名不符',10:'网站证书已过期',9:'网站证书还未生效'}.get(getattr(exc,'verify_code',None),'网站证书未通过校验')
+        return FetchError(detail+'，未读取内容','tls')
+    if isinstance(exc,ssl.SSLEOFError):return FetchError('对方提前关闭安全连接，未读到内容','tls')
+    if isinstance(exc,ssl.SSLError):return FetchError('无法建立安全连接，未读到内容','tls')
     if isinstance(exc,TimeoutError):return FetchError('访问超时，保留上次有效记录','timeout')
     if isinstance(exc,ConnectionRefusedError):return FetchError('未能连接，请检查服务是否已启动','offline')
     return FetchError('网络连接中断，稍后会重试','offline')

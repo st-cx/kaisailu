@@ -62,6 +62,14 @@ def names():
 
 def assign(title,fallback=''):
     value=norm(title)
+    if '蓝桥杯' in value:
+        if ('第十八届' in value or '第18届' in value or '2027' in value) and not re.search('青少年|中小学',value):
+            visual=any(k in value for k in ('视觉艺术设计','交互设计','信息可视化设计'))
+            model='智能装备数字化建模' in value
+            if visual!=model and not re.search('软件赛|数字科技应用创新|电子赛',value):
+                return 'lanqiao-visual' if visual else 'lanqiao-model'
+        return 'yiri-dir-27'
+    if '中国高校计算机大赛' in value and '大数据挑战赛' in value and '人工智能创意赛' not in value:return 'c4-data'
     if '挑战杯' in value:
         if '课外学术' in value:return 'guide-22'
         if '创业计划' in value:return 'guide-23'
@@ -384,6 +392,39 @@ def read_article(reader,source,item):
     if url_host(item['url']) in ('zg.fotobang.com','zg.cpanet.cn') and item['kind']=='call':kind='call'
     return dict(item,title=title or source['name'],published=day,content=body,kind=kind,fresh=kind_fresh(title,day) or kind=='call' and item.get('fresh',False) and not day)
 
+def c4_archive(page,source):
+    """Keep each inline track notice separate. The signed date belongs to that notice alone."""
+    if source['id']=='extra-c4-data':
+        article=page.select_one('.really')
+        paragraphs=article.find_all('p',recursive=False) if article else []
+        lines=[]
+        heads=[]
+        signed=''
+        for p in paragraphs:
+            line=p.get_text('',strip=True)
+            if not line:continue
+            if not lines or len(heads)==len(lines) and len(heads)<3:
+                if p.find('strong') and len(line)<=65:heads.append(line)
+            lines.append(line)
+            if DATE_RX.fullmatch(line):
+                signed=iso_day(line)
+                break
+        title=''.join(heads)
+        if '大数据挑战赛' not in title or not signed or len(lines)<3:
+            raise FetchError('大数据挑战赛公告的标题或落款日期待查','review')
+        body=readable('\n'.join(lines))
+    else:
+        first=page.select_one('.banner-item .info-text')
+        title=first.get_text(' ',strip=True) if first else ''
+        if not title or not re.search('人工智能创意赛|C4-AI',title,re.I):return []
+        body=title
+        signed=release_day(title)
+    kind=classify(title)
+    fresh=kind not in ('award','news') and kind_fresh(title,signed)
+    return [dict(id=fingerprint([source['id'],title]),url=source['url'],title=title[:180],
+                 published=signed,kind=kind,content=body,event=source['event'],fresh=fresh)]
+
+
 def interpret_page(reader,source,manual=False):
     final,raw,mime=reader.fetch(source['url'])
     if url_host(final).removeprefix('www.')!=url_host(source['url']).removeprefix('www.'):
@@ -398,8 +439,13 @@ def interpret_page(reader,source,manual=False):
     if mime not in ('application/xhtml+xml','text/html'):
         raise FetchError('该页面不是公告列表，可改为跟踪单份通知','invalid')
     page=soup_of(raw)
+    if source.get('origin')=='builtin' and source.get('id')=='extra-c4-data':
+        return c4_archive(page,source)
     items=link_rows(raw,final,source,page)
     if items:return items
+    if source.get('origin')=='builtin' and source.get('id')=='list-yiri-dir-26':
+        headlines=c4_archive(page,source)
+        if headlines:return headlines
     if source.get('origin')=='builtin':
         index=section_url(page,final)
         if index:
@@ -407,7 +453,8 @@ def interpret_page(reader,source,manual=False):
             if url_host(to)!=url_host(final) or kind not in ('text/html','application/xhtml+xml'):
                 raise FetchError('公告目录跳转或格式不符，需要复核','review')
             return link_rows(data,to,source)
-    if len(page.get_text(' ',strip=True))<100 and re.search(br'<script\b|id=["\x27](?:root|app)',raw,re.I):
+    threshold=180 if url_host(final) in ('www.raicom.com.cn','www.milan-aap.org.cn') else 100
+    if len(page.get_text(' ',strip=True))<threshold and re.search(br'<script\b|id=["\x27](?:root|app)',raw,re.I):
         raise FetchError('页面依赖脚本，静态响应没有可核对的公告内容','dynamic')
     return []
 

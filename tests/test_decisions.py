@@ -74,7 +74,7 @@ class Eligibility(unittest.TestCase):
         self.assertEqual(calldecision(data=profile(busy_until='2027-01-25'))['work']['capacity'],0)
         self.assertGreater(calldecision(data=profile(skill=1))['work']['need'],calldecision(data=profile(skill=3))['work']['need'])
     def test_audited_rubrics(self):
-        self.assertEqual(sum(bool(r.get('rubric')) for r in RULES.values()),4)
+        self.assertEqual(sum(bool(r.get('rubric')) for r in RULES.values()),6)
         self.assertEqual(len(RULES['global-cosmo']['rubric']),5)
         self.assertGreaterEqual(sum(len(v) for v in CASES.values()),7)
         for rule in RULES.values():

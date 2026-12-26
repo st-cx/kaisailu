@@ -1,4 +1,5 @@
 import {icon as I} from './icons.js'
+import {installAlbum,updateAlbum,current as album,picture,preparePhoto} from './album.js'
 const $=(sel,root=document)=>root.querySelector(sel)
 const $$=(sel,root=document)=>[...root.querySelectorAll(sel)]
 const el=id=>document.getElementById(id)
@@ -7,11 +8,11 @@ const tag=(value,cls='')=>`<span class="tag ${cls}">${h(value)}</span>`
 const clean=s=>String(s??'').toLowerCase().normalize('NFKC').replace(/[\s\p{P}\p{S}_]/gu,'')
 const token=$('meta[name=kaisailu]').content
 const DAYS='日一二三四五六'
-const routes={today:['今天','today'],events:['赛事库','compass'],plans:['我的备赛','flag'],projects:['项目库','folder'],
- inbox:['提醒中心','bell'],sources:['采集与来源','scan'],settings:['设置','settings']}
+const routes={today:['今天','calendar'],events:['赛事库','compass'],plans:['我的备赛','flag'],projects:['项目库','folder'],
+ inbox:['提醒','bell'],sources:['信息来源','scan'],settings:['设置','settings']}
 const state={page:'today',filter:'建议关注',query:'',scope:'全部',order:'personal',max:27,projectLimit:30,projectQuery:'',projectType:'全部',
   month:null,day:'',tab:'verdict',key:'',setting:'profile',sourceTab:'monitor',sourceQuery:'',sourceKind:'全部',noticeType:'全部',sourcePage:30,
-  homePick:'全部',history:[],scroll:{},pending:new Map(),modal:null,drawer:null,taskMode:'进行中'}
+  homePick:'全部',allDates:false,history:[],scroll:{},pending:new Map(),modal:null,drawer:null,taskMode:'进行中'}
 let board={},status={},settings={},registry={},articles=[],inbox={},entry=null,detail=null
 let noticeTimer,renderId=0,viewSeq=0,scheduled=0,refreshing=false
 const wait=t=>new Promise(r=>setTimeout(r,t))
@@ -33,7 +34,7 @@ const opt=(map,selected)=>ids(map).map(([k,v])=>`<option value="${h(k)}" ${Strin
 const pairs=arr=>Object.fromEntries(arr.map(x=>[x,x]))
 const check=v=>v?'checked':''
 const available=d=>!!d.available
-const color=d=>({open:'green',conditional:'green',missing:'blue',upcoming:'blue',review:'amber',personal:'blue',today:'amber',ineligible:'rose',changed:'amber'})[d.state]||''
+const color=d=>({open:'ready',conditional:'ready',missing:'neutral',upcoming:'neutral',review:'caution',personal:'neutral',today:'caution',ineligible:'denied',changed:'caution'})[d.state]||''
 const button=(a,label,icon='',cls='btn',id='',extra='')=>`<button type="button" class="${cls}" data-act="${a}" data-id="${h(id)}" ${extra}>${icon?I(icon,17):''}${label}</button>`
 const iconBtn=(a,label,ic,id='',extra='')=>button(a,'',ic,'iconbtn',id,`title="${h(label)}" aria-label="${h(label)}" ${extra}`)
 const arrow=(label)=>h(label)+I('arrow',17)
@@ -45,7 +46,7 @@ const link=(url,label,cls='link')=>{
 }
 const domain=url=>{try{return new URL(url).hostname.replace(/^www\./,'')}catch{return ''}}
 const actions=(...args)=>`<div class="actions">${args.filter(Boolean).join('')}</div>`
-const empty=(title,caption,action='',ic='compass')=>`<div class="empty"><span class="tile aqua">${I(ic,25)}</span><h3>${h(title)}</h3><p>${h(caption)}</p>${action}</div>`
+const empty=(title,caption,action='',ic='compass')=>`<div class="empty"><span class="tile">${I(ic,25)}</span><h3>${h(title)}</h3><p>${h(caption)}</p>${action}</div>`
 const note=(s,kind='')=>`<div class="note ${kind}">${I(kind==='warn'?'alert':kind==='ok'?'check':'info',17)}<span>${s}</span></div>`
 const section=(title,action='',caption='')=>`<div class="section-head"><div><h2>${title}</h2>${caption?`<p>${caption}</p>`:''}</div>${action}</div>`
 const tabs=(items,type,selected,cls='tabs')=>`<div class="${cls}">${ids(items).map(([k,v])=>button(type,h(v),'',k===selected?'on':'',k,`aria-pressed="${k===selected}"`)).join('')}</div>`
@@ -114,7 +115,7 @@ async function runJob(id,done,caption='正在后台处理',fail=null){
    if(['cancelled','failed'].includes(j.state))throw Error(j.message||'任务未完成')
    await wait(delay);delay=Math.min(2600,Math.round(delay*1.32))
   }
-  tell('任务仍在队列，可前往采集与来源查看')
+  tell('任务已排队，可在「信息来源」查看')
  }catch(e){if(fail)fail(e);else tell(e.message,'error',5000)}
  finally{state.pending.delete(id);updateLive();tick(true)}
 }
@@ -123,30 +124,91 @@ async function download(path,filename){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
-function tile(name,shade,size=22){return `<span class="tile ${shade}">${I(name,size)}</span>`}
-function emblem(d,small=22){
+function tile(name,size=20){return `<span class="tile">${I(name,size)}</span>`}
+function emblem(d,small=20){
  const txt=d?.short||d?.name||''
- const options={practice:['pen','aqua'],software:['code','blue'],hardware:['cube','slate'],research:['chart','violet'],photo:['camera','peach'],design:['pen','violet'],business:['chart','aqua'],other:['box','slate']}
- const result=options[d?.kind]||(/摄影|影像|照片/.test(txt)?['camera','peach']:/建模|数学|统计/.test(txt)?['chart','violet']:/设计|插画|创意奖|艺术/.test(txt)?['pen','pink']:/软件|计算机|程序|代码|人工智能|ICPC/i.test(txt)?['code','blue']:/电商|创业|商务|三创/.test(txt)?['cube','aqua']:/气候|节能|环境/.test(txt)?['leaf','lime']:['award','honey'])
- return tile(...result,small)
+ const kind={practice:'pen',software:'code',hardware:'cube',research:'chart',photo:'camera',design:'pen',business:'chart',other:'box'}
+ const ic=kind[d?.kind]||(/摄影|影像|照片/.test(txt)?'camera':/建模|数学|统计|数据/.test(txt)?'chart':/设计|插画|创意奖|艺术/.test(txt)?'pen':/软件|计算机|程序|代码|人工智能|ICPC|hacks/i.test(txt)?'code':/电商|创业|商务|三创/.test(txt)?'cube':/气候|节能|环境/.test(txt)?'leaf':'award')
+ return tile(ic,small)
 }
-function builtInSearch(){return `<button class="search-launch" type="button" data-act="search" aria-label="搜索比赛和项目">${I('search',17)}<span>搜索比赛或项目</span><kbd>Ctrl K</kbd></button>`}
-function brand(){return `<a href="#today" class="brand"><img src="/mark.svg" alt="" width="38" height="38"><b>开赛路</b><span>本机版</span></a>`}
+
+function preview(id,large=false){
+ return `<event-preview aria-hidden="true" class="${large?'plate':'rowpic'}" data-key="${h(id)}"></event-preview>`
+}
+function printFor(d){
+ const t=[d?.short,d?.category].join(' ')
+ if(/航空|航展|航天|飞机/.test(t))return 'flight'
+ if(/摄影|影像|照片/.test(t))return 'lens'
+ if(/分析|数据|建模|数学|统计|物理/.test(t))return 'graph'
+ if(/软件|计算机|程序|代码|智能|开发|ICPC|hacks|swift/i.test(t))return 'code'
+ return 'folio'
+}
+function coverArt(d,key=d?.key){
+ if(picture(key))return preview(key,true)
+ return `<svg class="plate print" viewBox="0 0 480 330" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="/prints.svg#${printFor(d)}"></use></svg>`
+}
+function appearanceForm(){
+ const p=album()
+ const skins=[['carbon','暗房','炭黑 · 琥珀色'],['folio','画报','酒红 · 暖纸色']]
+ const rows=ids(p.covers)
+ return `<div class="theme-options">${skins.map(([key,name,sub])=>
+  button('skin',`<span class="sample ${key}" aria-hidden="true"><i></i><i></i><i></i></span><span><b>${name}</b><small>${sub}</small></span>${p.skin===key?I('check',17):''}`,'','theme-option',key,`aria-pressed="${key===p.skin}"`)).join('')}</div>
+  <div class="block">${section('赛事封面',button('choosePoster','选择图片','camera'))}
+  ${toggle('photos','显示自选封面','关闭后显示内置插画，已保存的图片仍会保留。',p.show,'data-change="pictures"')}
+  <p class="hint">仅保存缩小后的本机预览。图片随本机数据备份，不会传给模型，也不包含在项目导出里。</p>
+  <div class="art-list">${rows.map(([id,row])=>`<div class="simple-row"><span>${preview(id)}<span>${h(labelBy(id))}<small>${h(row.caption)}</small></span></span>
+   <div class="actions">${button('choosePoster','更换','','link',id)}${iconBtn('removePoster','移除封面','trash',id)}</div></div>`).join('')}</div></div>`
+}
+function editPoster(id){
+ const list=board.events.map(d=>`<option value="${h(d.key)}" ${id===d.key?'selected':''}>${h(d.short)}</option>`).join('')
+ modal('本机封面',`<form data-form="poster" class="local-form">
+   ${field('比赛',`<select name="event" required>${list}</select>`)}
+   ${field('照片',`<input name="image" required type="file" accept="image/jpeg,image/png,image/webp" data-change="poster">`,'建议用横图。支持 JPG、PNG、WebP，单张最多 40 MB。')}
+   <div id="newPoster" class="poster-frame" hidden></div>
+   ${field('图片说明（可选）',`<input name="caption" maxlength="40" value="${h(album().covers[id]?.caption||'')}" placeholder="地点、日期或作品名">`)}
+   <div class="actions end">${button('close','取消')}<button class="btn primary" type="submit">保存封面</button></div></form>`,'这张照片只在开赛路里显示，原图保持不变。')
+}
+function syncAppearance(){
+ shell()
+ if(state.page==='settings'&&state.setting==='look')el('settingsForm').innerHTML=appearanceForm()
+ if(state.page==='today')el('content').innerHTML=todayView()
+ if(state.page==='events')el('eventResults').innerHTML=eventResults()
+ if(el('sheet').open&&detail)renderEvent(el('sheet').scrollTop)
+}
+async function chooseSkin(skin,show=album().show){
+ if(skin===album().skin&&show===album().show)return
+ await updateAlbum({op:'theme',skin,show})
+ syncAppearance()
+}
+
+function builtInSearch(){return `<button class="search-launch" type="button" data-act="search" aria-label="搜索比赛和项目" aria-keyshortcuts="Control+k Meta+k">${I('search',17)}<span>搜索比赛、项目</span><kbd>Ctrl&nbsp; K</kbd></button>`}
+function brand(){return `<a href="#today" class="brand"><img src="/mark.svg" alt="" width="31" height="31"><b>开赛路</b></a>`}
 function shell(){
- const item=(p)=>`<a class="navitem ${p===state.page?'current':''}" href="#${p}" ${p===state.page?'aria-current="page"':''}>${I(routes[p][1],19)}<span>${routes[p][0]}</span>${p==='plans'&&board.stats.watched?`<small>${board.stats.watched}</small>`:p==='inbox'?'<small data-unread hidden></small>':''}</a>`
+ const item=(p)=>`<a class="navitem ${p===state.page?'current':''}" href="#${p}" title="${routes[p][0]}" ${p===state.page?'aria-current="page"':''}>${I(routes[p][1],19)}<span>${routes[p][0]}</span>${p==='plans'&&board.stats.watched?`<small>${board.stats.watched}</small>`:p==='inbox'?'<small data-unread hidden></small>':''}</a>`
  const p=board.profile
- el('side').innerHTML=`${brand()}<nav class="main-nav" aria-label="备赛导航"><small class="side-label">备赛空间</small>${['today','events','plans','projects','inbox'].map(item).join('')}<small class="side-label">助手</small>${['sources','settings'].map(item).join('')}</nav><div class="side-foot"><button data-act="nav" data-id="sources" class="live"><span class="pulse" data-pulse></span><span data-live>本机运行中</span>${I('right',13)}</button><button class="identity" data-act="settings" data-id="profile"><span class="avatar">${p.school==='wyu'?'邑':I('user',19)}</span><span><b>${h(p.school_name||'我的档案')}</b><small>${h([p.major,p.level].filter(Boolean).join(' · ')||'完善个人资料')}</small></span>${I('settings',17)}</button></div>`
+ el('side').innerHTML=`${brand()}<nav class="main-nav" aria-label="备赛导航">
+   ${['today','events','plans','projects','inbox'].map(item).join('')}<hr>
+   ${['sources','settings'].map(item).join('')}</nav>
+   <div class="side-foot">
+    <button data-act="nav" data-id="sources" class="live"><span class="pulse" data-pulse></span><span data-live>本机运行中</span>${I('right',13)}</button>
+    <button class="identity" data-act="settings" data-id="profile">
+     <span class="avatar">${I(p.school_name?'school':'user',19)}</span>
+     <span><b>${h(p.school_name||'参赛档案')}</b><small>${h(p.major||p.level||'填写个人资料')}</small></span>${I('edit',15)}
+    </button>
+   </div>`
  el('bottom').innerHTML=['today','events','plans','projects'].map(item).join('')+button('more','<span>更多</span>','more','navitem '+(['inbox','settings','sources'].includes(state.page)?'current':''))
  const t=routes[state.page][0],dt=now()
  document.title=t+' · 开赛路'
- el('top').innerHTML=`<div class="page-name"><h1>${t}</h1>${state.page==='today'?`<span>${dt.getUTCMonth()+1} 月 ${dt.getUTCDate()} 日 <i></i> 星期${DAYS[dt.getUTCDay()]}</span>`:''}</div><div class="head-actions">${builtInSearch()}<button class="headbell" data-act="nav" data-id="inbox" aria-label="查看提醒">${I('bell',20)}<i data-indicator hidden></i></button></div>`
+ el('page').dataset.page=state.page
+ el('top').innerHTML=`<div class="page-name"><h1>${t}</h1>${state.page==='today'?`<time datetime="${today()}">${dt.getUTCMonth()+1}月${dt.getUTCDate()}日<span>星期${DAYS[dt.getUTCDay()]}</span></time>`:''}</div>
+ <div class="head-actions">${builtInSearch()}${album().skin==='carbon'?iconBtn('skin','切换到画报','sun','folio'):iconBtn('skin','切换到暗房','moon','carbon')}<button class="headbell" data-act="nav" data-id="inbox" aria-label="查看提醒">${I('bell',20)}<i data-indicator hidden></i></button></div>`
  updateLive()
 }
 function updateLive(){
  const x=status.activity||{},q=status.queued||0
  const busy=!!x.title||!!state.pending.size
  const paused=status.pause>status.now||!status.auto
- $$('[data-live]').forEach(e=>{e.textContent=busy?(JOB[x.kind]||[...state.pending.values()][0]?.caption||'后台工作中'):paused?'采集已暂停':status.reason?'后台待机':'本机运行中';e.title=x.title||status.reason||'后台服务已就绪'})
+ $$('[data-live]').forEach(e=>{e.textContent=busy?(JOB[x.kind]||[...state.pending.values()][0]?.caption||'后台处理'):paused?'采集已暂停':status.reason?'后台待机':'本机运行中';e.title=x.title||status.reason||'后台服务已就绪'})
  $$('[data-pulse]').forEach(e=>e.className='pulse '+(busy?'working':paused?'paused':''))
  $$('[data-unread]').forEach(e=>{e.hidden=!status.unread;e.textContent=status.unread||''})
  $$('[data-indicator]').forEach(e=>e.hidden=!status.unread)
@@ -157,87 +219,123 @@ const JOB={collect:'正在核对来源',read:'正在读取公告',ai:'正在分�
 
 function highlighted(){
  const active=board.plans.filter(p=>!p.inactive)
- const important=active.find(p=>p.changes.length)||active.find(p=>p.upcoming)||active[0]
- const focus=important?eventBy(important.event):board.events.find(d=>available(d)&&d.reuse_hint?.name)||board.events.find(available)||board.events[0]
+ const important=active.find(p=>p.changes.length)||active.find(p=>p.event===board.tasks[0]?.event)||active.find(p=>p.upcoming)||active[0]
+ const focus=important?eventBy(important.event):board.events.find(d=>available(d)&&d.reuse_hint?.name)||board.events.find(available)||board.events.find(d=>['missing','upcoming','changed','review'].includes(d.state))
  const first=!important&&!board.profile.school_name&&!board.profile.level&&!board.profile.major
  return {important,focus,first}
 }
+const niceDate=s=>s?Number(s.slice(5,7))+'月'+Number(s.slice(8,10))+'日':'日期待核'
+const shortDate=s=>s?s.slice(5,10).replace('-','.'):''
+const reviewLabel=d=>d?.state==='conditional'&&d.unchecked?'待确认 '+d.unchecked+' 项':d?.label||''
+function focusDate(focus,plan){
+ const next=plan?.upcoming
+ const due=next?.date||dueDay(focus)
+ if(!due||plan?.changes.length||(!next?.date&&!focus?.available))return ''
+ const stamp=next?.date?next.clock||'':focus.only?'时刻待核':displayTime(focus).slice(11,16)
+ const caption=next?.date?'任务日期':focus.campus?'校内截止':focus.route==='sessions'?'缴费截止':focus.key.startsWith('lanqiao-')?'报名交件截止':['email','call','show'].includes(focus.route)||focus.tags?.includes('摄影')?'投稿截止':'报名截止'
+ return `<button type="button" class="focus-date" data-act="jumpDate" data-id="${h(due)}" aria-label="在日历查看${h(dayText(due,true))}${h(stamp)}${caption}" title="在日历查看这一天"><span>${caption}</span><time datetime="${h(due)}" aria-label="${h(dayText(due,true))}">${h(shortDate(due))}</time>${stamp?`<span>${h(stamp)}</span>`:''}</button>`
+}
 function hero(){
- const {important,focus,first}=highlighted()
- if(first)return `<div class="hero"><div class="hero-in">
-  <div class="kicker">${I('spark',16)} 开始备赛</div>
-  <h2>先看看哪些比赛适合你</h2><p class="hero-sub">填好学校、专业和每周空闲时间，查看能报的组别和要准备的材料。</p>
-  <div class="hero-related">${I('shield',15)}<span>档案仅存本机，资格按本届通知核对</span></div>
-  <div class="hero-actions">${button('profileQuick',arrow('填写参赛档案'),'','btn primary hero-cta')}${nav('sources','查看采集进度','btn glass')}</div>
- </div></div>`
- const ready=!!important&&!important.changes.length
- const tweak=important?.changes.length>0
- const title=tweak?'有新变化需要核对':ready&&important.upcoming?important.upcoming.name:focus?.short||'探索适合你的比赛'
- const teaser=important?important.name:focus?.reasons.find(s=>s.includes('可参考'))?.replace('可参考','可参考项目 ')||focus?.reasons[0]||'把原有作品和比赛要求放在一起看'
- let sub=important?tweak?important.changes[0].action:important.upcoming?.detail||'查看已完成的准备和下一阶段的安排。':
-    focus?.key==='air-photo'?'先复看航展原片，选 1–8 幅或组。检查长边至少 4000 像素、文件至少 5 MB。':
-    focus?.key==='air-expo'?'初投用 1000–3000 像素的小图，另留完整 EXIF 大图，入展后调片。':
-    focus?.key==='data-gd'?'先联系同校队员和在职老师，报名早于项目报告提交。':
-    focus?.key==='global-cosmo'?'把一个校园问题做成可演示的功能。核对开发期，保留 Git 提交记录。':
-    focus?.key==='global-sony-single'?'先查原片的拍摄年份，再选一张能独立讲故事的照片。':
-    focus?.key==='mati-undergrad'?'先做一套限时题，再选省赛场次。每场 300 元，开赛前一小时停止报名。':
-    focus?.key==='guide-14'?'先选定命题，准备初赛项目计划书。核心功能须在本届完成。':
-    focus?.key==='guide-6'?'找到同校队友和指导老师，先用一道旧题试跑建模与写作。':
-    focus?.key==='guide-20'?'先核对学校备案和组队条件，再安排校内入库与官网报名。':focus?.guide||focus?.why
- const id=important?.event||focus?.key
- const uncertain=['review','watch','changed','closed','other','ineligible'].includes(focus?.state)
- if(uncertain&&!important)sub=focus.why
- const caption=tweak?'规则更新':ready?'继续备赛':uncertain?'待核对的线索':'今日推荐'
- return `<div class="hero"><div class="hero-in">
-   <div class="kicker">${I(important?'flag':'spark',16)}${caption}${focus?.deadline&&!uncertain?`<i></i><span>${focus?.campus?'校内 ':''}${h(displayTime(focus).slice(5,10).replace('-',' / '))} ${focus.only?'截止 · 时刻待核':'截止'}</span>`:''}</div>
-   <h2>${h(title)}</h2><p class="hero-sub">${h(sub)}</p><div class="hero-related">${I(important?'award':'folder',15)}<span>${h(teaser)}</span></div>
-   <div class="hero-actions">${button(important?'openPlan':'event',arrow(tweak?'核对变更':important?'继续准备':'查看参赛条件'),'','btn primary hero-cta',id)}
-   ${!important?button('start','加入备赛','plus','btn glass',id):tag(important.done+' / '+important.total+' 已完成','green')}</div>
-  </div></div>`
+ const {important:plan,focus:d,first}=highlighted()
+ if(first||(!plan&&!d))return `<section class="hero welcome">
+   ${coverArt()}<h2>${first?'填写参赛档案':'还没有核实过的报名通知'}</h2>
+   <p>${first?'选好学校、专业和年级，就能按学籍核对报名条件。档案保存在这台电脑上。':'可以导入学校的报名通知，或查看后台正在检查的网站。'}</p>
+   <div class="focus-actions">${first?button('profileQuick','填写参赛档案','','btn primary hero-cta'):button('addNotice','导入通知','plus','btn primary hero-cta')}${nav('sources','查看采集进度','link')}</div>
+ </section>`
+ const changed=!!plan?.changes.length,next=plan?.upcoming,id=plan?.event||d.key
+ const title=changed?plan.name:next?.name||plan?.name||d.short
+ const info={
+  'air-photo':'从航展原片里选 1–8 幅或组。\n每张至少 5 MB，长边至少 4000 像素。',
+  'air-expo':'初投用 1000–3000 像素的小图，入展后要交保留完整 EXIF 的大图。',
+  'lanqiao-visual':'交互或信息图，每件 300 元。先核作品授权，再交设计稿和源文件。',
+  'lanqiao-model':'报名免费。先确认能否用 MWORKS 联调控制算法和至少三个专业领域的模型。',
+  'data-gd':'联系同校队员和在职老师。先报名，之后再交研究报告。',
+  'global-cosmo':'旧项目只作参考，核心功能须在赛期内完成。\n保留代码提交记录，方便核实开发时间。',
+  'global-sony-single':'先查拍摄年份，再选一张能独立讲故事的照片。',
+  'mati-undergrad':'每场 300 元，开赛前一小时停止报名。可以先做一套限时题。',
+  'guide-14':'先选定命题，准备初赛项目计划书。核心功能须在本届完成。',
+  'guide-6':'找同校队友和指导老师，用一道往年题试试建模分工。',
+  'guide-20':'确认学校备案和组队条件，再办校内入库和官网报名。'
+ }
+ const detail=plan?(changed?plan.changes[0].action:next?.detail||'本轮任务已完成，查看后续安排。'):d.available?(info[id]||d.guide||d.why):d.why
+ const hint=d?.reuse_hint
+ const label=changed?'规则有变化':plan?'下一项任务':reviewLabel(d)
+ const meta=plan?plan.done+' / '+plan.total+' 已完成':d.available&&d.work?.need?'首轮约 '+d.work.need+' 小时':''
+ const related=plan?`<div class="focus-related">${I('flag',16)}${h(next?plan.name:plan.status)}</div>`:
+   d.available&&hint?.name?button('workFor',`<span>${h(hint.mode)}<i></i>${h(hint.name)}</span>${I('right',14)}`,'folder','focus-related',id):
+   d.source?`<div class="focus-related">${I('file',16)}${h(d.source)}</div>`:''
+ return `<section class="hero" aria-label="${plan?'备赛进度':'参赛条件'}">
+   ${coverArt(d,id)}
+   <div class="focus-info">
+    ${focusDate(d,plan)}
+    <div class="kicker"><span>${h(label)}</span>${meta?`<i></i><span class="time-cost">${h(meta)}</span>`:''}</div>
+    <h2 class="${Array.from(title).length>17?'long':''}">${h(title)}</h2><p>${h(detail)}</p>${related}
+   </div>
+   ${picture(id)?.caption?`<span class="negative">${h(picture(id).caption)}</span>`:''}
+   <div class="focus-actions">
+    ${button(plan?'openPlan':'event',arrow(changed?'核对变更':plan?'查看清单':d.available?'查看参赛条件':'查看依据'),'','btn primary hero-cta',id)}
+    ${!plan&&d.available?button('start','加入备赛','plus','btn plain',id):''}
+   </div>
+ </section>`
 }
 function schedule(){
  const dates=[]
  for(const key of board.soon){
   const x=eventBy(key)
   if(!x)continue
-  dates.push({day:dueDay(x),title:x.short,caption:(x.campus?'校内优先 · ':'')+(x.only?'时刻待核':displayTime(x).slice(11,16)+' 截止'),key,only:x.only})
+  dates.push({day:dueDay(x),title:x.short,caption:(x.campus?'校内 · ':'')+(x.only?'截止时刻待核':displayTime(x).slice(11,16)+' 截止'),key,only:x.only})
  }
- for(const t of board.tasks)if(t.date)dates.push({day:t.date,title:t.name,caption:t.contest,key:t.event,plan:true})
+ for(const t of board.tasks)if(t.date)dates.push({day:t.date,title:t.name,caption:[t.clock,t.contest].filter(Boolean).join(' · '),key:t.event,plan:true})
  const unique=new Set()
  return dates.filter(t=>{const id=t.day+t.title;if(unique.has(id))return false;unique.add(id);return true}).sort((a,b)=>a.day.localeCompare(b.day))
 }
 function calendar(){
- const dates=schedule(),base=state.month||dates.find(d=>d.day>=today())?.day.slice(0,7)||today().slice(0,7)
- state.month=base
+ const dates=schedule(),current=today().slice(0,7),base=state.month||current
  const [y,m]=base.split('-').map(Number),offset=(new Date(Date.UTC(y,m-1,1)).getUTCDay()+6)%7
  const n=new Date(Date.UTC(y,m,0)).getUTCDate(),count=Math.ceil((n+offset)/7)*7
+ const groups=new Map()
+ for(const r of dates){
+   if(!groups.has(r.day))groups.set(r.day,[])
+   groups.get(r.day).push(r)
+ }
  let cells=''
  for(let i=0;i<count;i++){
-  const dt=new Date(Date.UTC(y,m-1,i-offset+1)),ds=dayString(dt)
-  const rows=dates.filter(d=>d.day===ds),text=ds+' '+rows.map(x=>x.title).join('、')
-  const cls=[ds===today()?'today':'',rows.length?'marked':'',ds===state.day?'selected':'',dt.getUTCMonth()+1!==m?'outside':''].join(' ')
-  cells+=`<button data-act="day" data-id="${ds}" class="${cls}" aria-label="${h(text)}" title="${h(text)}" aria-pressed="${ds===state.day}"><span>${dt.getUTCDate()}</span>${rows.length?'<i></i>':''}</button>`
+   const dt=new Date(Date.UTC(y,m-1,i-offset+1)),ds=dayString(dt)
+   const rows=groups.get(ds)||[],text=ds+' '+rows.map(x=>x.title).join('、')
+   const cls=[ds===today()?'today':'',rows.length?'marked':'',ds===state.day?'selected':'',dt.getUTCMonth()+1!==m?'outside':''].join(' ')
+   cells+=`<button data-act="day" data-id="${ds}" class="${cls}" aria-label="${h(text)}" title="${h(text)}" aria-pressed="${ds===state.day}" ${ds===today()?'aria-current="date"':''}><span>${dt.getUTCDate()}</span>${rows.length?'<i></i>':''}</button>`
  }
- const arranged=state.day?dates.filter(x=>x.day===state.day):dates.filter(x=>x.day.startsWith(base)&&x.day>=today())
+ const following=!state.day&&base===current
+ const arranged=state.day?groups.get(state.day)||[]:dates.filter(x=>following?x.day>=today():x.day.startsWith(base))
+ const rows=state.allDates?arranged:arranged.slice(0,4)
  return `<div class="cal-wrap">
-  <div class="cal-top"><strong>${y} 年 ${m} 月</strong>${actions(iconBtn('month','上个月','left','-1'),button('month','今','','cal-now','0','aria-label="回到本月"'),iconBtn('month','下个月','right','1'))}</div>
-  <div class="cal-grid">${[...'一二三四五六日'].map(x=>`<small>${x}</small>`).join('')}${cells}</div></div>
-  <div class="date-head"><b>${state.day?dayText(state.day):'近期日程'}</b>${state.day?button('day','显示整月','','link',''):`<small>${arranged.length} 项</small>`}</div>
-  <div class="dated">${arranged.length?arranged.slice(0,4).map((x,i)=>`<button class="date-row" data-act="${x.plan?'openPlan':'event'}" data-id="${h(x.key)}"><time class="${x.plan?'task':i===0?'first':''}">${x.day.slice(5,7)}/${x.day.slice(8)}</time><span><b>${h(x.title)}</b><small>${h(x.caption)}</small></span>${I('right',15)}</button>`).join(''):`<p class="hint">${state.day?'这天没有已核截止或个人任务。':'本月暂无已核截止或待办。'}</p>`}</div>${arranged.length>4?nav('events','还有 '+(arranged.length-4)+' 项，查看赛事库 '+I('right',13)):''}`
+   <div class="cal-top"><strong>${y} 年 ${m} 月</strong>${actions(iconBtn('month','上个月','left','-1'),button('month','今天','','cal-now','0','aria-label="回到今天"'),iconBtn('month','下个月','right','1'))}</div>
+   <div class="cal-grid">${[...'一二三四五六日'].map(x=>`<small>${x}</small>`).join('')}${cells}</div>
+  </div>
+  <div class="date-head"><h3>${state.day?niceDate(state.day):following?'近日日程':'当月日程'}</h3>${state.day?button('day','清除日期','','link',''):''}</div>
+  <div class="dated">${rows.length?rows.map(x=>`<button class="date-row" data-act="${x.plan?'openPlan':'event'}" data-id="${h(x.key)}">
+   <time datetime="${h(x.day)}"><b>${h(shortDate(x.day))}</b><small>周${DAYS[date(x.day).getUTCDay()]}</small></time>
+   <span><b>${h(x.title)}</b><small>${h(x.caption)}</small></span>
+   </button>`).join(''):`<p class="hint">${state.day?'当天没有任务或已核实的截止时间。':'暂无待办或已核实的截止时间。'}</p>`}</div>
+  ${arranged.length>4?button('showDates',state.allDates?'收起日程':'另有 '+(arranged.length-4)+' 项',state.allDates?'up':'down','link quiet'):''}`
 }
 function eventLine(d,home=false){
  const uncertain=['review','changed','watch'].includes(d.state)
- const dateLine=d.deadline?`<b>${displayTime(d).slice(5,10).replace('-',' / ')}</b><small>${uncertain?'旧日期待核':d.campus?'校内优先':d.only?'时刻待核':displayTime(d).slice(11,16)+' 截止'}</small>`:'<small>日期待核</small>'
- const short=h(d.short),sub=d.reuse_hint?.name?[d.reuse_hint.mode,d.reuse_hint.name].join(' · '):d.reasons.find(x=>x.includes('可参考'))||d.reasons.find(x=>x.includes('兴趣')||x.includes('专业'))||d.tags.slice(0,3).join(' · ')||d.category
+ const when=dueDay(d),clock=d.only?'时刻待核':displayTime(d).slice(11,16)
+ const dateLine=when?`<time datetime="${h(when)}">${h(shortDate(when))}</time><small>${h(uncertain?'原日期待核':d.campus?'校内优先':d.days!=null&&d.days>=0&&d.days<=7&&!d.only?dayGap(d):clock)}</small>`:'<small>日期待核</small>'
+ const reuse=d.reuse_hint
+ const sub=reuse?.name?[reuse.mode,reuse.name].join(' · '):d.reasons.find(x=>x.includes('可参考'))||d.reasons.find(x=>x.includes('兴趣')||x.includes('专业'))||d.tags.slice(0,3).join(' · ')||d.category
+ const about=home?sub:[d.feed,d.route==='show'?'摄影展':d.route==='call'?'作品征集':d.category,d.edition||d.published,d.fee].filter(Boolean).join(' · ')
  return `<div class="event-line ${home?'home-line':''}"><button data-act="event" data-id="${h(d.key)}" class="row-main">
-  ${emblem(d)}<span class="row-text"><strong>${short}</strong><small>${h(home?sub:([d.feed,d.route==='show'?'摄影展':d.route==='call'?'作品征集':d.category,d.edition||d.published,d.fee].filter(Boolean).join(' · ')))}</small></span>
-  <span class="row-status">${tag(d.label,color(d))}</span><span class="row-date">${dateLine}</span>${home?I('right',16):''}</button>
-  ${!home?iconBtn(d.active_plan?'openPlan':'start',d.active_plan?'已加入，查看备赛':'加入备赛',d.active_plan?'check':'plus',d.key):''}</div>`
+  ${home&&picture(d.key)?`<span class="tile">${preview(d.key)}</span>`:emblem(d)}<span class="row-text"><strong>${h(d.short)}</strong><small title="${h(about)}">${h(about)}</small></span>
+  <span class="row-status" title="${h([d.label,d.check_hint&&'待确认项目：'+d.check_hint].filter(Boolean).join(' · '))}">${tag(reviewLabel(d),color(d))}</span>
+  <span class="row-date ${!uncertain&&d.days!=null&&d.days>=0&&d.days<=7?'near':''}" title="${h(displayTime(d))}">${dateLine}</span></button>
+   ${!home?iconBtn(d.active_plan?'openPlan':'start',d.active_plan?'已加入，查看备赛':'加入备赛',d.active_plan?'check':'plus',d.key):''}</div>`
 }
 function homeList(){
- let rows=board.events.filter(d=>!['closed','other','ineligible'].includes(d.state))
+ let rows=board.events.filter(d=>available(d)||['missing','upcoming'].includes(d.state))
  if(state.homePick==='近期截止')rows=board.soon.map(eventBy).filter(Boolean)
- else if(state.homePick==='有作品')rows=rows.filter(d=>d.reasons.some(x=>x.includes('可参考')))
+ else if(state.homePick==='有作品')rows=rows.filter(d=>available(d)&&d.reuse_hint?.name&&!['仅供训练','仅借鉴'].includes(d.reuse_hint.mode))
  const selected=rows.slice(0,5)
  if(state.homePick==='全部'){
   const group=new Map(),picks=[]
@@ -254,23 +352,24 @@ function homeList(){
   if(near)picks.push(near)
   selected.splice(0,5,...[...new Set([...picks,...rows])].slice(0,5))
  }
- return `<div class="recommend-head"><h2>值得关注</h2>${nav('events','全部赛事 '+I('right',15))}</div>${tabs(pairs(['全部','近期截止','有作品']),'homefilter',state.homePick,'chips')}<div class="rows home-rows">${selected.length?selected.map(x=>eventLine(x,true)).join(''):empty('没有符合条件的赛事','调整筛选或补充项目信息。')}</div>`
+ const filters={'全部':'相关比赛','近期截止':'即将截止','有作品':'已有作品'}
+ return `<div class="list-heading">${tabs(filters,'homefilter',state.homePick)}${nav('events','赛事库 '+I('arrow',15),'link quiet')}</div>
+ <div class="rows home-rows">${selected.length?selected.map(x=>eventLine(x,true)).join(''):empty('暂无匹配的比赛','换一项筛选或添加项目。')}</div>`
 }
 function campusLeads(){
  if(!board.leads?.length)return ''
- return `<section class="panel new-leads">${section('新发现的通知',button('documents','查看全部 '+I('right',14),'','link'),'和学校、专业、兴趣或已有计划相关。读完原文，再判断是否适合报名。')}
- ${board.leads.slice(0,3).map(r=>`<button class="article-row" data-act="article" data-id="${h(r.id)}">${tile(r.kind==='change'?'alert':'file',r.kind==='change'?'peach':'aqua',18)}
+ return `<section class="panel new-leads">${section('待核实的通知',button('documents','全部通知 '+I('arrow',14),'','link quiet'))}
+ ${board.leads.slice(0,3).map(r=>`<button class="article-row" data-act="article" data-id="${h(r.id)}">${tile(r.kind==='change'?'alert':'file',18)}
  <span><b>${h(r.name)}</b><small>${h([r.why,r.related,r.date].filter(Boolean).join(' · '))}</small></span>
- ${tag(!r.read?'仅读到标题':r.kind==='change'?'规则变动':'待查原文',r.kind==='change'?'amber':'blue')}${I('right',16)}</button>`).join('')}</section>`
+ ${tag(!r.read?'仅读到标题':r.kind==='change'?'规则变动':'待查原文',r.kind==='change'?'caution':'neutral')}${I('right',16)}</button>`).join('')}</section>`
 }
 function todayView(){
- const p=board.profile
- const progress=[p.school_name,p.major,p.level,p.grade,p.skill,p.hours].filter(Boolean).length
+ const p=board.profile,w=board.week
  const task=board.tasks[0]
- const right=task?`<div class="panel lilac-box">${section('接下来',nav('plans','全部 '+I('right',14)))}<button class="due-task" data-act="openPlan" data-id="${h(task.event)}">${I('flag')}<span><b>${h(task.name)}</b><small>${h(task.contest)} · ${dayText(task.date)}</small></span></button></div>`:
- `<div class="panel profile-box"><div class="profile-top">${tile('user','aqua',18)}<div><h3>我的参赛档案</h3><p>${h(p.school_name||'尚未选择学校')}</p></div><strong>${progress}<span>/6</span></strong></div><div class="meter"><i style="width:${progress*100/6}%"></i></div><p>${progress<6?'补充学历、技能和空闲时间，让推荐更贴近本学期。':'结合专业和空闲时间，已更新本机推荐。'}</p>${button('settings',arrow(progress===6?'编辑档案':'完善档案'),'','link','profile')}</div>`
- return `<div class="dashboard"><div class="dash-main">${hero()}<section class="panel recommendations" id="homeList">${homeList()}</section>${campusLeads()}</div>
-  <div class="dash-side"><section class="panel calendar-panel">${section('备赛日历',I('calendar',18))}<div id="calendar">${calendar()}</div></section>${right}</div></div>`
+ const right=task?`<section class="next-up">${section('下一项任务',nav('plans','计划 '+I('right',14)))}<button class="due-task" data-act="openPlan" data-id="${h(task.event)}">${I('flag')}<span><b>${h(task.name)}</b><small>${h(task.contest)} · ${niceDate(task.date)}</small></span></button></section>`:
+  p.hours?`<button class="time-budget" data-act="settings" data-id="profile">${I('clock',16)}<span>${w?'未来七天可用':'每周备赛时间'}</span><strong>${w?durationText(w.total):p.hours+' 小时'}</strong>${I('right',14)}</button>`:''
+ return `<div class="dashboard"><div class="dash-main">${hero()}<section id="homeList" aria-label="比赛">${homeList()}</section>${campusLeads()}</div>
+   <aside class="dash-side" aria-label="日历和日程"><section id="calendar">${calendar()}</section>${right}</aside></div>`
 }
 function matching(x,q){const keyword=clean(q);return !keyword||clean(x.search+' '+x.name+' '+x.short+' '+x.category+' '+(x.reuse_hint?.name||'')).includes(keyword)}
 function eventResults(){
@@ -283,20 +382,26 @@ function eventResults(){
  '有机会报名':d=>d.available,'有项目线索':d=>!!d.reuse_hint?.name&&d.available,'需组队':d=>d.needs_team&&d.available,
  '征稿与展览':d=>['show','call'].includes(d.route),'资格待补':d=>d.state==='missing','待核实':d=>['review','watch','changed','personal'].includes(d.state),
  '已截止':d=>d.state==='closed','条件不符':d=>['ineligible','other'].includes(d.state),'有评分依据':d=>d.has_rubric,'有获奖案例':d=>d.has_case}
- const counts=Object.fromEntries(ids(filters).map(([k,f])=>[k,k+' '+list.filter(f).length]))
+ const names={'建议关注':'本届通知','全部':'全部','有机会报名':'符合条件或待确认','有项目线索':'关联项目','需组队':'需组队','征稿与展览':'征稿与展览','资格待补':'待补资料','待核实':'通知待核','已截止':'已截止','条件不符':'条件不符','有评分依据':'有评分依据','有获奖案例':'有获奖案例'}
+ const counts=Object.fromEntries(ids(filters).map(([k,f])=>[k,names[k]+' '+list.filter(f).length]))
+ const quick=['建议关注','有项目线索','资格待补','待核实','全部']
+ const other=Object.fromEntries(ids(counts).filter(([k])=>!quick.includes(k)))
  list=list.filter(filters[label]||filters['全部'])
  if(state.order==='due')list.sort((a,b)=>(a.days>=0&&a.deadline?a.days:9999)-(b.days>=0&&b.deadline?b.days:9999))
  if(state.order==='recent')list.sort((a,b)=>b.published.localeCompare(a.published))
  if(state.order==='match')list.sort((a,b)=>b.score-a.score)
  const rows=list.slice(0,state.max)
- return `${tabs(counts,'filter',label,'chips wrap')}<div class="table-head"><span>赛事与届次</span><span>参赛判断</span><span>报名截止</span><span>备赛</span></div><div class="rows">${rows.length?rows.map(x=>eventLine(x)).join(''):empty('没有找到相符的赛事',q?'试试赛事简称，或从官方通知导入。':'调宽筛选条件后再看。',actions(button('resetEvents','重置筛选'),button('newsource','添加来源','plus','btn primary')))}</div>
- ${list.length>state.max?button('moreEvents','继续查看剩余 '+(list.length-state.max)+' 项','down','btn wide'):''}`
+ return `<div class="event-filters">${tabs(Object.fromEntries(quick.map(k=>[k,counts[k]])),'filter',label)}
+  <select id="extraFilter" aria-label="其他筛选" class="${quick.includes(label)?'':'active'}">${opt({'':quick.includes(label)?'更多筛选':'清除筛选',...other},label)}</select></div>
+  <div class="table-head"><span>赛事与届次</span><span>参赛条件</span><span>截止日期</span><span>备赛</span></div>
+  <div class="rows">${rows.length?rows.map(x=>eventLine(x)).join(''):empty('没有找到相符的赛事',q?'试试赛事简称，或从官方通知导入。':'换一项筛选再试。',actions(button('resetEvents','重置筛选'),button('newsource','添加来源','plus','btn primary')))}</div>
+  ${list.length>state.max?button('moreEvents','再看一些，剩余 '+(list.length-state.max)+' 项','down','btn wide later'):''}`
 }
 function searchField(id,placeholder,value=''){return `<label class="searchbar">${I('search')}<input type="search" id="${id}" autocomplete="off" placeholder="${h(placeholder)}" value="${h(value)}" aria-label="${h(placeholder)}"></label>`}
 function eventsView(){
- return `<div class="toolbar">${searchField('eventQuery','搜赛事、方向或已有作品…',state.query)}
+ return `<div class="toolbar">${searchField('eventQuery','赛事、方向或项目名',state.query)}
  <select id="scope" aria-label="范围">${opt({'全部':'所有范围','国内':'国内','国际':'国际','校内':'校内','自选':'自选'},state.scope)}</select>
- <select id="order" aria-label="排序">${opt({personal:'为我推荐',due:'截止优先',match:'方向匹配',recent:'最新公告'},state.order)}</select>
+ <select id="order" aria-label="排序">${opt({personal:'综合排序',due:'截止优先',match:'匹配程度',recent:'最新公告'},state.order)}</select>
  ${button('addNotice','导入通知','upload','btn primary')}</div>
  <section class="panel event-panel" id="eventResults">${eventResults()}</section>
  <p class="hint">收录 ${board.stats.total} 项，符合已核条件 ${board.stats.confirmed} 项，另有 ${board.stats.conditional} 项需自查。征稿与展览单独标注，学分认定请查学校目录。</p>`
@@ -309,7 +414,7 @@ function weekView(){
  const w=board.week
  if(!w||state.taskMode!=='进行中')return ''
  const selected=w.days.find(r=>r.date===state.workday)||w.days.find(r=>r.used)||w.days[0]
- return `<section class="panel week-view">${section('未来七天的备赛时间',button('settings','调整空闲时间','clock','link','profile'))}
+ return `<section class="panel week-view">${section('未来七天',button('settings','调整空闲时间','clock','link','profile'))}
  <p class="hint">可用 <b>${durationText(w.total)}</b>，建议投入 <b>${durationText(w.allocated)}</b>。多场比赛共享时间，优先安排较早的截止。</p>
  <div class="days-strip">${w.days.map((r,i)=>`<button class="workday" data-act="workday" data-id="${r.date}" aria-pressed="${selected.date===r.date}" title="${dayText(r.date)} 可用 ${durationText(r.available)}">
  <small>${i?'周'+DAYS[date(r.date).getUTCDay()]:'今天'}</small><strong>${Number(r.date.slice(-2))}</strong>
@@ -326,34 +431,56 @@ function plansView(){
  ${board.conflicts.map(r=>note(`到 ${h(r.date)}，${r.count} 项备赛预计还需 ${r.total} 小时。你有约 ${r.capacity} 小时，建议减少 ${r.short} 小时的工作量。`,'warn')).join('')}
  ${active.length?`<div class="plan-grid">${active.map(p=>{
  const d=eventBy(p.event)||p
- return `<section class="panel plan-card"><div class="spread">${emblem(d)}${tag(p.changes.length?'需核对 '+p.changes.length+' 项':board.outcomes[p.outcome]||p.status,p.changes.length?'amber':'green')}</div>
- <h2>${h(p.name)}</h2><p class="muted">${h(p.deadline||'等待当届报名通知')}${p.paused?' · 提醒已暂停':''}</p><div class="spread progress-title"><span>备赛进度</span><b>${p.done} / ${p.total}</b></div><div class="meter"><i style="width:${p.percent}%"></i></div>
- <div class="next-line">${I(p.changes.length?'alert':'clock',16)}${h(p.changes[0]?.action||p.upcoming?.name||'已完成当前准备')}</div>
- ${button('openPlan',arrow(p.inactive?'查看记录':p.changes.length?'检查变更':'继续备赛'),'','btn wide',p.event)}</section>`}).join('')}</div>`:`<section class="panel">${empty(state.taskMode==='进行中'?'从一场比赛开始':'还没有结束的备赛记录','加入备赛会生成准备清单，后续规则变化也会跟着这份清单走。',nav('events','去选比赛','btn primary'),'flag')}</section>`}
+ return `<section class="plan-card">
+    ${emblem(d)}
+    <div class="plan-copy"><h2>${h(p.name)}</h2>
+     <p class="muted">${h(p.deadline||'等待当届报名通知')}${p.paused?' · 提醒已暂停':''}</p>
+     <div class="next-line">${I(p.changes.length?'alert':'clock',16)}${h(p.changes[0]?.action||p.upcoming?.name||'已完成当前准备')}</div>
+    </div>
+    <div class="plan-meter"><div class="spread">${tag(p.changes.length?'需核对 '+p.changes.length+' 项':board.outcomes[p.outcome]||p.status,p.changes.length?'caution':'')}<b>${p.done} / ${p.total}</b></div>
+      <div class="meter"><i style="width:${p.percent}%"></i></div>
+    </div>
+    ${button('openPlan',arrow(p.inactive?'查看记录':p.changes.length?'检查变更':'继续备赛'),'','btn',p.event)}</section>`}).join('')}</div>`:`<section class="panel">${empty(state.taskMode==='进行中'?'还没有在准备的比赛':'暂无历史记录','加入备赛后，可以安排任务，查看规则变更影响。',nav('events','去选比赛','btn primary'),'flag')}</section>`}
  ${board.feedback.length?`<section class="panel later">${section('实战记录')}${board.feedback.map(r=>`<div class="simple-row"><span>${h(labelBy(r.event))}<small>${h(r.notes||'')}</small></span>${tag(board.outcomes[r.outcome])}<small>${stamp(r.at)}</small></div>`).join('')}</section>`:''}`
 }
 function projectsList(){
  const list=board.projects.filter(x=>(state.projectType==='全部'||x.kind===state.projectType)&&clean(x.name+x.tags+x.summary).includes(clean(state.projectQuery)))
- return list.length?`<div class="project-grid">${list.slice(0,state.projectLimit).map(x=>`<article class="panel project-card">
-  <div class="spread">${emblem(x)}${actions(iconBtn('editProject','编辑项目','edit',x.id),iconBtn('deleteProject','删除项目','trash',x.id))}</div>
-  <h2>${h(x.name)}</h2><span class="muted">${h(board.kinds[x.kind])} · ${h(board.rights[x.rights])}</span>
-  <p>${h(x.summary)}</p><div class="chips wrap">${x.tags.split(/[,，、\s]/).filter(Boolean).slice(0,5).map(t=>tag(t)).join('')}</div>
-  <div class="footer-link">${button('reuse',arrow('看可参考的比赛'),'','link',x.id)}</div></article>`).join('')}</div>${list.length>state.projectLimit?button('moreProjects','继续查看 · 还有 '+(list.length-state.projectLimit)+' 项','down','btn wide later'):''}`:
-  `<div class="panel">${empty('暂无相符的历史作品','可以记录课程作业、拍摄项目、开源工具或研究报告。',button('editProject','新建项目','plus','btn primary'),'folder')}</div>`
+ return list.length?`<div class="project-list">${list.slice(0,state.projectLimit).map(x=>{
+  const tags=x.tags.split(/[,，、\s]/).filter(Boolean).slice(0,4)
+  return `<article class="project-card">
+    ${emblem(x)}
+    <div class="project-copy">
+     <h2><button data-act="reuse" data-id="${h(x.id)}">${h(x.name)}</button></h2>
+     <small>${h([board.kinds[x.kind],board.rights[x.rights],tags.join(' / ')].filter(Boolean).join(' · '))}</small>
+     <p>${h(x.summary)}</p>
+    </div>
+    <div class="project-tools">${button('reuse',arrow('找比赛'),'','link',x.id)}
+      ${actions(iconBtn('editProject','编辑项目','edit',x.id),iconBtn('deleteProject','删除项目','trash',x.id))}
+    </div>
+   </article>`
+ }).join('')}</div>${list.length>state.projectLimit?button('moreProjects','继续查看 · 还有 '+(list.length-state.projectLimit)+' 项','down','btn wide later'):''}`:
+  `<div class="panel">${empty('没有对应的项目','可添加课程作业、摄影作品、软件或研究报告。',button('editProject','新建项目','plus','btn primary'),'folder')}</div>`
 }
 function suggestionsPanel(){
  const idx=board.index
  if(!idx?.linked)return ''
- const caption=idx.auto?idx.count?'发现 '+idx.count+' 份可参考的历史项目':idx.at?'暂时没有新的作品建议':'正在等待本机空闲':'已暂停查找历史项目'
- return `<section class="suggestions"><div class="suggest-head">${tile('spark','aqua',18)}
+ const caption=idx.auto?idx.count?'有 '+idx.count+' 个项目尚未入库':idx.at?'暂时没有新的作品建议':'正在等待本机空闲':'已暂停查找项目'
+ return `<section class="suggestions"><div class="suggest-head">${tile('folder',18)}
  <div><b>${caption}</b><small>只读已关联的项目索引，候选由你选择后加入。${idx.auto&&idx.at?'上次更新 '+h(stamp(idx.at)):''}</small></div></div>
- <div class="actions">${idx.count?button('showTips','挑选候选','right','btn light'):''}${button('toggleIndex',idx.auto?'暂停查找':'恢复查找','','link quiet')}</div></section>`
+ <div class="actions">${idx.count?button('showTips','选择项目','plus','btn light'):''}${button('toggleIndex',idx.auto?'暂停查找':'恢复查找','','link quiet')}</div></section>`
+}
+function myPages(key=''){
+ const choices=album().pages||[]
+ const photos=choices.includes('photos')?button('openPage','我的选片桌','picture','link','photos'):''
+ const notes=choices.includes('report')?button('openPage','本机参赛报告','file','link','report'):''
+ if(key==='photos')return photos
+ return (notes||photos)?actions(photos,notes):''
 }
 function projectsView(){
- return `<div class="toolbar">${searchField('projectQuery','搜索项目或可复用能力',state.projectQuery)}
+ return `<div class="toolbar">${searchField('projectQuery','项目名称、标签或简介',state.projectQuery)}
  <select id="projectType" aria-label="项目类型">${opt({'全部':'全部类型',...board.kinds},state.projectType)}</select>
  ${button('importProject','导入项目','download')+button('editProject','新建项目','plus','btn primary')}</div>
- <p class="private-caption">${I('lock',15)}${board.projects.length} 份摘要仅保存在本机，匹配时不会将个人项目发送给模型。</p>${suggestionsPanel()}<div id="projectsList">${projectsList()}</div>`
+ <p class="private-caption">${I('lock',15)}${board.projects.length} 个项目，本机匹配。项目摘要不发送给模型。</p>${myPages()}${suggestionsPanel()}<div id="projectsList">${projectsList()}</div>`
 }
 
 
@@ -422,7 +549,7 @@ async function tick(force=false){
 function fail(e){tell(e?.message||'没有完成，请重新尝试','error',5000)}
 async function init(){
  try{
-  await refresh(false)
+  await Promise.all([refresh(false),installAlbum(request)])
   await go(currentHash()||'today')
   window.addEventListener('hashchange',()=>go(currentHash()).catch(fail))
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick(true)})
@@ -434,8 +561,8 @@ async function init(){
 function commandView(word=''){
  const q=clean(word),events=board.events.filter(d=>matching(d,q)).slice(0,q?12:5)
  const projects=board.projects.filter(p=>q&&clean(p.name+p.summary+p.tags).includes(q)).slice(0,6)
- return `<div class="search-mini"><h4>${q?'匹配的赛事':'推荐赛事'}</h4>
- ${events.map(d=>`<button data-act="event" data-id="${h(d.key)}">${emblem(d,18)}<span><b>${h(d.short)}</b><small>${h(d.deadline||d.category)}</small></span>${tag(d.label,color(d))}</button>`).join('')}
+ return `<div class="search-mini"><h4>${q?'比赛':'相关比赛'}</h4>
+ ${events.map(d=>`<button data-act="event" data-id="${h(d.key)}">${emblem(d,18)}<span><b>${h(d.short)}</b><small>${h(displayTime(d)||d.category)}</small></span>${tag(d.label,color(d))}</button>`).join('')}
  ${projects.length?`<h4>我的项目</h4>${projects.map(p=>`<button data-act="reuse" data-id="${h(p.id)}">${emblem(p,18)}<b>${h(p.name)}</b>${I('right',16)}</button>`).join('')}`:''}
  ${!events.length&&!projects.length?empty('本机暂未收录','可以添加主办方网站，或导入通知原文。',button('newsource','添加官方来源','plus','btn primary')):''}</div>`
 }
@@ -450,6 +577,21 @@ async function quick(a,id,node){
  case 'reload':location.reload();break
  case 'search':search();break
  case 'more':modal('更多',`<div class="menu-list">${['inbox','sources','settings'].map(k=>button('nav',routes[k][0]+I('right'),routes[k][1],'menu-row',k)).join('')}</div>`);break
+ case 'skin':{
+    const fromTop=!!node.closest('#top')
+    await chooseSkin(id)
+    $(fromTop?'#top [data-act=skin]':'[data-act=skin][data-id="'+id+'"][aria-pressed]')?.focus({preventScroll:true})
+    break
+  }
+ case 'choosePoster':editPoster(id);break
+ case 'openPage':await request('open-page',{id});break
+ case 'removePoster':{
+   if(await confirmChoice('移除这张封面？','只移除本机预览，原图会保留。','移除',true)){
+    await updateAlbum({op:'remove',event:id});syncAppearance()
+   }
+   break
+ }
+ case 'workFor':await showEvent(id,'works');break
  case 'event':case 'openPlan':
   if(el('modal').open)close()
   await showEvent(id,a==='event'?'verdict':'plan');break
@@ -459,12 +601,20 @@ async function quick(a,id,node){
  case 'resetEvents':Object.assign(state,{filter:'全部',scope:'全部',query:'',max:27});el('content').innerHTML=eventsView();break
  case 'planFilter':state.taskMode=id;el('content').innerHTML=plansView();break
  case 'month':{
-   const [y,m]=state.month.split('-').map(Number)
+   const [y,m]=(state.month||today().slice(0,7)).split('-').map(Number)
    state.month=id==='0'?today().slice(0,7):dayString(new Date(Date.UTC(y,m-1+Number(id),1))).slice(0,7)
-   state.day='';el('calendar').innerHTML=calendar();break
+   state.day='';state.allDates=false;el('calendar').innerHTML=calendar();break
  }
  case 'workday':state.workday=id;el('weekView').innerHTML=weekView();break
- case 'day':state.day=id===state.day?'':id;if(state.day)state.month=state.day.slice(0,7);el('calendar').innerHTML=calendar();break
+ case 'jumpDate':{
+    state.allDates=true;state.day=id;state.month=id.slice(0,7)
+    el('calendar').innerHTML=calendar()
+    const cell=$('.cal-grid button.selected')
+    if(cell){cell.focus({preventScroll:true});$('#calendar .date-head').scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
+    break
+  }
+  case 'showDates':state.allDates=!state.allDates;el('calendar').innerHTML=calendar();break
+ case 'day':state.allDates=false;state.day=id===state.day?'':id;if(state.day)state.month=state.day.slice(0,7);el('calendar').innerHTML=calendar();break
  case 'settings':state.setting=id||'profile';navigate('settings');break
  case 'calendar':await download('calendar'+(id?'?id='+encodeURIComponent(id):''),'开赛路-备赛日历.ics');break
  case 'start':{
@@ -517,9 +667,25 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',async(e)=>{
  const i=e.target
  try{
+ if(i.dataset.change==='pictures'){
+   try{await chooseSkin(album().skin,i.checked)}catch(e){i.checked=!i.checked;throw e}
+   return
+ }
+ if(i.dataset.change==='poster'){
+   const form=i.form,file=i.files[0],frame=el('newPoster')
+   frame.replaceChildren();frame.hidden=true;form.preview=null
+   if(!file)return
+   const result=await preparePhoto(file)
+   if(!i.isConnected||file!==i.files[0])return
+   form.preview=result
+   const photo=new Image();photo.alt='封面预览';photo.src='data:image/jpeg;base64,'+result.plate
+   frame.append(photo);frame.hidden=false
+   return
+ }
+ if(i.id==='extraFilter'){state.filter=i.value||'建议关注';state.max=27;el('eventResults').innerHTML=eventResults();el('extraFilter').focus({preventScroll:true})}
  if(['order','scope'].includes(i.id)){state[i.id]=i.value;state.max=27;el('eventResults').innerHTML=eventResults()}
  if(i.id==='projectType'){state.projectLimit=30;state.projectType=i.value;el('projectsList').innerHTML=projectsList()}
- if(i.id==='sourceKind'){state.sourceKind=i.value;state.sourcePage=30;el('sourceList').innerHTML=sourceList()}
+ if(i.id==='sourceKind'){state.sourceKind=i.value;state.sourcePage=30;el('sourceList').innerHTML=sourceList();el('coverage').innerHTML=coverageView(registry.coverage)}
  if(i.id==='noticeType'){state.noticeType=i.value;state.sourcePage=30;el('sourceList').innerHTML=sourceList()}
  if(i.matches('[data-change]'))await onChange(i)
  }catch(e){fail(e)}
@@ -576,7 +742,7 @@ function renderEvent(top=0){
  const btn=v.plan?button('tab',v.inactive?'查看记录':'查看备赛','flag','btn light','plan'):button('start','加入备赛','plus','btn primary',d.key)
  pop('sheet',`<header class="detail-top">
    <div class="title-bar"><div>${emblem(d)}<div><h2>${h(d.short)}</h2><small>${h([d.feed,d.edition||d.category].filter(Boolean).join(' · '))}</small></div></div>
-    <div class="actions">${state.tab!=='plan'?btn:''}${iconBtn('close','关闭详情','x','sheet')}</div></div>
+    <div class="actions">${iconBtn('choosePoster','设置比赛封面','picture',d.key)}${state.tab!=='plan'?btn:''}${iconBtn('close','关闭详情','x','sheet')}</div></div>
     ${tabs(whichTab,'tab',state.tab)}</header>
   <section class="detail-body">${body}</section>`)
  el('sheet').scrollTop=top
@@ -587,22 +753,25 @@ function verdictTab(){
  const pending=detail.articles.filter(x=>d.pending.includes(x.id))
  const answer=d.check||{}
  const budget=d.work.capacity
- const common=[[['review','changed'].includes(d.state)?'上次记录 · 待核':d.personal_due?'本人核对的截止':d.route==='campus_check'?'全国上限 · 校内另核':'截止',displayTime(d)||'未核到本届截止日'],['组队',d.rule.team?d.rule.team[1]===1?'个人':d.rule.team.join(' – ')+' 人':'以本届要求为准'],['首轮投入',d.rule.hours?'约 '+d.work.need+' 小时':'待评估']]
+ const deadlineTitle=['review','changed'].includes(d.state)?'上次记录 · 待核':d.personal_due?'本人核对的截止':d.route==='campus_check'?'全国上限 · 校内另核':'截止'
+ const format=d.rule.team?['组队',d.rule.team[1]===1?'个人':d.rule.team.join(' – ')+' 人']:
+   d.tags?.includes('摄影')?['提交形式',d.route==='email'?'邮件投稿':d.route==='show'?'摄影展征稿':'摄影作品']:['组队','需查本届通知']
+ const common=[[deadlineTitle,displayTime(d)||'未核到本届截止日'],format,['首轮投入',d.rule.hours?'约 '+d.work.need+' 小时':'待评估']]
  const when=d.personal_due?'本人核对 · 北京时间':d.checked_at?'上次核验 '+stamp(d.checked_at,false):'未确认本届入口'
  return `<div class="answer-card ${color(d)}">
  <div class="spread">${tag(d.label,color(d))}<small>${h(when)}</small></div>
- <h2>${h(a.eligibility)}</h2><p>${h(a.why)}</p>
+ <h2>${h(a.eligibility)}</h2>${d.state==='conditional'&&d.conditions?'':`<p>${h(a.why)}</p>`}
  ${d.conditions?`<p class="conditions">${h(d.conditions)}</p>`:''}
  <div class="facts">${common.map(([label,value])=>`<div><small>${h(label)}</small><b>${h(value)}</b></div>`).join('')}</div>
  ${actions(d.official?link(d.official,d.route==='email'?'查看投稿原文':d.route==='organizer'?'查看主办方说明':'前往官方入口','btn primary'):'',d.state==='missing'&&!d.check?.rows?.length?button('profileQuick','补充参赛资料','user','btn primary'):'',button('tab','核对通知原文','file','btn','evidence'))}</div>
  ${d.sessions?.length?`<div class="block">${section('选择备赛场次')}
  <p class="muted">这里只调整本机计划。缴费和换场请到官网办理，均须在开赛前一小时完成。已选场次不会自动顺延。</p>
- ${d.sessions.map((s,i)=>`<div class="simple-row"><span>${h(s.track)}<small>${h(s.day)}　13:00 缴费截止 · 14:00–17:00 比赛</small></span>${s.track===d.track?tag(s.closed?'已选 · 已截止':'当前计划',s.closed?'':'green'):s.closed?tag('已截止'):button('chooseSitting','选这场','','btn',s.track)}</div>`).join('')}</div>`:''}
+ ${d.sessions.map((s,i)=>`<div class="simple-row"><span>${h(s.track)}<small>${h(s.day)}　13:00 缴费截止 · 14:00–17:00 比赛</small></span>${s.track===d.track?tag(s.closed?'已选 · 已截止':'当前计划',s.closed?'':'ready'):s.closed?tag('已截止'):button('chooseSitting','选这场','','btn',s.track)}</div>`).join('')}</div>`:''}
  ${pending.length?`<div class="block">${section('待核对的通知')}${pending.map(articleLine).join('')}</div>`:''}
  ${v.changes.length?note(`${h(a.change)} ${button('tab','检查影响','','link','plan')}`,'warn'):''}
  ${d.fee?`<p class="rule-limit">${I('file',17)}${h(d.fee)}</p>`:''}
  ${d.rule.limits&&d.rule.limits!==d.conditions?`<p class="rule-limit">${I('shield',17)}${h(d.rule.limits)}</p>`:''}
- ${answer.rows?`<section class="block">${section('个人条件自查',tag(answer.complete?'已核对':'需要你确认',answer.complete?'green':'amber'),'保存在本机。资格规则或你的学籍信息变化后，需要重新确认。')}
+ ${answer.rows?`<section class="block">${section('我的条件',tag(answer.complete?'已确认':d.unchecked?'还剩 '+d.unchecked+' 项':'请核对',answer.complete?'ready':'caution'),'规则或学籍变化后，需要重新确认。')}
   ${answer.expired?note('此前答案依据的条件已变化，本次请重新选择。','warn'):''}
   <form data-form="check">${answer.rows.map((q,i)=>`<div class="verify-row"><div><b>${h(q.text)}</b>${q.value==='no'?`<p class="bad">${h(q.help)}</p>`:''}</div>
     <div class="radio-choice">${ids({yes:'符合',no:'不符',unknown:'待确认'}).map(([code,label])=>`<label><input type="radio" name="${h(q.key)}" value="${code}" ${check(code===q.value)}><span>${label}</span></label>`).join('')}</div></div>`).join('')}
@@ -619,14 +788,14 @@ function verdictTab(){
   ${budget!=null?note('按首轮估算需 '+d.work.need+' 小时，截止前约可安排 '+budget+' 小时。'+(budget<d.work.need?'建议缩小首版范围，或尽早找队友分工。':'时间估算已扣除你填写的忙碌期。'),budget<d.work.need?'warn':'ok'):''}</div>`
 }
 function stageList(d){
- return d.stages.length?`<div class="timeline">${d.stages.map(([a,b],i)=>`<div class="stage"><span>${h(a)}</span><b>${h(b)}</b>${d.campus&&!i?tag('优先','amber'):''}</div>`).join('')}</div>`:
+ return d.stages.length?`<div class="timeline">${d.stages.map(([a,b],i)=>`<div class="stage"><span>${h(a)}</span><b>${h(b)}</b>${d.campus&&!i?tag('优先','caution'):''}</div>`).join('')}</div>`:
   `<p class="muted">未发现可确认的当届节点。可在备赛清单中添加个人日程。</p>`
 }
 function changesView(v){
  if(!v.changes.length)return ''
- return `<div class="diff-panel">${section('这次需要调整什么',tag(v.changes.length+' 处变化','amber'))}
+ return `<div class="diff-panel">${section('这次需要调整什么',tag(v.changes.length+' 处变化','caution'))}
  ${v.changes.map(c=>`<details class="diff" open><summary>${h(c.label)}</summary><div class="before-after"><div><small>原记录</small><p>${h(c.before)}</p></div><div><small>当前记录</small><p>${h(c.after)}</p></div></div>
- <p>${h(c.action)}</p>${c.affected?.length?`<div class="chips wrap">${c.affected.map(t=>tag(t,'amber')).join('')}</div>`:''}</details>`).join('')}
+ <p>${h(c.action)}</p>${c.affected?.length?`<div class="chips wrap">${c.affected.map(t=>tag(t,'caution')).join('')}</div>`:''}</details>`).join('')}
  ${v.can_accept?actions(button('accept','采用新版并重排日期','check','btn primary'),button('accept','重排并重开受影响任务','','btn','reopen')):
  note('核对未完成，原进度仍保留。'+button('tab','查看变更依据','','link','evidence'),'warn')}</div>`
 }
@@ -635,7 +804,7 @@ function taskRow(t,v){
  const status=t.stale?'已失效':t.conflict?'晚于报名截止':t.review?'需复核':t.done?'已完成':t.days<0&&t.days!==null?'逾期':t.days===0?'今天':t.phase?(t.group||'赛程'):''
  const when=t.date?dayText(t.date)+(t.clock?' '+t.clock:''):'未定'
  return `<div class="task-row ${t.done?'done':''}">${v.plan?`<button type="button" class="checkmark" role="checkbox" data-act="toggleTask" data-id="${h(t.key)}" aria-label="${h(t.name)}" aria-checked="${t.done}">${I('ok',15)}</button>`:''}
-  <div><div class="task-head">${name}${status?tag(status,t.done?'green':t.review||t.days<0?'amber':'blue'):''}</div><p>${h(t.detail)}</p>
+  <div><div class="task-head">${name}${status?tag(status,t.done?'ready':t.review||t.days<0?'caution':'neutral'):''}</div><p>${h(t.detail)}</p>
   ${t.proposed&&t.date!==t.proposed?`<small class="proposed">新安排 · ${h(t.proposed)}</small>`:''}</div>
   <div class="task-tools"><time>${h(when)}</time>${t.key.startsWith('u-')?actions(!t.notice?iconBtn('addTask','编辑任务','edit',t.key):'',iconBtn('removeTask','移除任务','trash',t.key)):''}</div></div>`
 }
@@ -702,8 +871,9 @@ function worksTab(){
  const {decision:d,lessons:l,plan:v}=detail
  const rule=d.rule||{}
  return `<section class="block first">${section('已有项目怎么用',nav('projects','管理项目 '+I('right',15)))}
+  ${d.tags.includes('摄影')?myPages('photos'):''}
   ${rule.reuse?note(h(rule.reuse),'warn'):''}
-  ${d.projects.length?d.projects.map(p=>`<article class="reuse-card"><div class="spread"><h3>${h(p.name)}</h3>${tag(p.mode,p.mode==='仅借鉴'?'amber':'green')}</div>
+  ${d.projects.length?d.projects.map(p=>`<article class="reuse-card"><div class="spread"><h3>${h(p.name)}</h3>${tag(p.mode,p.mode==='仅借鉴'?'caution':'ready')}</div>
    <p>${h(p.next_step||p.summary)}</p><small>${h(p.limit)}</small><div class="spread"><div class="chips wrap">${p.hits.map(t=>tag(t)).join('')}</div>${v.plan?button('bind',v.plan.project===p.id?'已关联':'关联此项目',v.plan.project===p.id?'ok':'link','link',p.id):''}</div></article>`).join(''):
   empty('暂时没有合适的作品','可以补充课程项目摘要、技能标签和权属记录。',button('editProject','新增项目','plus','btn'),'folder')}</section>
  <div class="block">${section('评分标准',rule.rubric?link(rule.rubric_url||rule.url,'查看来源'):'' )}
@@ -714,16 +884,16 @@ function worksTab(){
  ${l.observations?.map(o=>`<p class="body-copy"><b>${h(o.label)}</b>　${h(o.action)}</p>`).join('')}
  ${!l.cases.length?'<p class="muted">暂时没有可核对的具名作品。仅凭结果名单无法判断作品技术路线或得分。</p>':''}
  ${detail.notices.filter(n=>/获奖|优秀作品|决赛结果|获评/.test(n.title)).slice(0,4).map(n=>rowLink(n.title,n.url,n.published)).join('')}
- ${actions(button('analyzeEvent','分析已有材料','spark','btn primary'),button('addNotice','补充细则或作品','upload','btn',d.key))}</div>
+ ${actions(button('analyzeEvent','分析已有材料','file','btn primary'),button('addNotice','补充细则或作品','upload','btn',d.key))}</div>
  ${detail.trainingWaiting?note('正在等待分析本场公开案例与评分资料。结果会出现在这里。达到当日上限后自动顺延。'):''}
  ${insightList(detail.insights,true)}`
 }
 function insightList(rows,training=false){
  if(!rows.length)return ''
- return `<div class="block ai-insights">${section('有引文的分析',tag('模型建议','blue'))}
- ${rows.map((r,i)=>`<details class="insight" ${!i?'open':''}><summary>${h(r.question||r.title)} ${r.stale?tag('旧版原文','amber'):''}</summary>
+ return `<div class="block ai-insights">${section('有引文的分析',tag('模型建议','neutral'))}
+ ${rows.map((r,i)=>`<details class="insight" ${!i?'open':''}><summary>${h(r.question||r.title)} ${r.stale?tag('旧版原文','caution'):''}</summary>
  <small>${h(r.model)} · ${stamp(r.at)} · ${(r.ms/1000).toFixed(1)} 秒</small>
- ${r.items.map((x,j)=>`<div><p>${tag(x.label,'green')} ${h(x.action)}</p><blockquote>${h(x.quote)}</blockquote>${training&&!r.stale?practiceLink('ai-'+r.id+'-'+j):''}</div>`).join('')}
+ ${r.items.map((x,j)=>`<div><p>${tag(x.label,'ready')} ${h(x.action)}</p><blockquote>${h(x.quote)}</blockquote>${training&&!r.stale?practiceLink('ai-'+r.id+'-'+j):''}</div>`).join('')}
  ${r.article?button('article','对照原文','file','link',r.article):''}</details>`).join('')}
  <p class="hint">引文已与输入材料比对。建议仍需自行核实，不能替代主办方确认。</p></div>`
 }
@@ -747,10 +917,10 @@ function evidenceTab(){
 const questions=['我现在能参加吗？','需要准备什么？','哪个旧项目能用？','通知变了要改什么？','什么时候截止？']
 function askTab(){
  const d=detail.decision
- return `<section class="block first">${section('问这场比赛',tag('本机先判断','green'),'资格、个人时间和项目匹配由本机回答。需要进一步解读公告时，可以单独调用模型。')}
+ return `<section class="block first">${section('常见问题','','选择问题查看本机记录，也可以用配置的模型查阅公开材料。')}
  <div class="question-list">${questions.map((x,i)=>button('question',x,'','question',String(i))).join('')}</div>
  <form class="ask-form" data-form="ask">${textarea('question',state.question||'','例如，初赛要交成品吗？', 'maxlength="500" required rows="3"')}
- <div class="actions end">${submit('本机回答','local','')+submit('让模型查材料','model')}</div></form>
+ <div class="actions end">${submit('查本机记录','local')+submit('用模型查材料','model','')}</div></form>
  <p class="hint">模型只接收本次问题与已选公开材料。请勿在问题中填写联系方式、账号或未公开的作品信息。</p>
  <div id="localAnswer"></div></section>${insightList(detail.insights,true)}`
 }
@@ -769,7 +939,7 @@ function answerLocal(q){
 
 
 
-const settingNames={profile:'参赛档案',ai:'AI 路由',alerts:'推送提醒',performance:'后台与性能',local:'本机数据'}
+const settingNames={profile:'参赛档案',look:'外观',ai:'AI 路由',alerts:'推送提醒',performance:'后台与性能',local:'本机数据'}
 const taskNames={discovery:'采集筛选',extract:'规则提取',advice:'备赛分析与答疑'}
 function profileForm(p,quick=false){
  const hints=['软件','AI','摄影','机器人','数学','建模','调研','视频','创业','设计','数据分析','英文']
@@ -800,7 +970,7 @@ function routeFields(id,r,defaultRoute){
  const lead=left?'默认路由':taskNames[id]
  const prefix=id+'-'
  return `<fieldset class="route-field" data-route="${id}"><div class="spread"><legend>${h(lead)}</legend>
-  ${left?tag('共用设置','green'):`<label class="use-override"><input type="checkbox" name="${prefix}on" data-change="override" ${check(r)}>单独设置</label>`}</div>
+  ${left?tag('共用设置','ready'):`<label class="use-override"><input type="checkbox" name="${prefix}on" data-change="override" ${check(r)}>单独设置</label>`}</div>
  <div class="route-inputs" ${left||r?'':'hidden'}>${toggle(prefix+'use_gateway','跟随本机 Magpie 端口','只跟随本机监听地址。使用自填路由时关闭此项。',selected.use_gateway,'data-change="gateway"')}
   <div class="fields">
   ${field('接口基础地址',textInput(prefix+'base',selected.base,'https://your-route.example/v1','type="url" autocomplete="off" spellcheck="false" '+(selected.use_gateway?'readonly':'')),'支持本机 HTTP 和公网 HTTPS。','full')}
@@ -828,7 +998,7 @@ function aiForm(){
  <div class="form-end">${submit('保存所有路由')}${button('magpieDefault','填入本机默认值','refresh','link')}</div>
  </form>
  <div class="block">${section('最近调用',tag('仅记录用量与状态'))}
- ${settings.ai_log.slice(0,8).map(x=>`<div class="simple-row"><span>${h(taskNames[x.task]||'连接测试')}<small>${h(x.model)} · ${h(x.protocol)} · ${x.automatic?'自动':'手动'}</small></span>${tag(x.ok?'已完成':'未完成',x.ok?'green':'amber')}<small>${(x.ms/1000).toFixed(1)} 秒 · ${stamp(x.at)}</small></div>`).join('')||'<p class="hint">还没有模型调用记录。</p>'}</div>`
+ ${settings.ai_log.slice(0,8).map(x=>`<div class="simple-row"><span>${h(taskNames[x.task]||'连接测试')}<small>${h(x.model)} · ${h(x.protocol)} · ${x.automatic?'自动':'手动'}</small></span>${tag(x.ok?'已完成':'未完成',x.ok?'ready':'caution')}<small>${(x.ms/1000).toFixed(1)} 秒 · ${stamp(x.at)}</small></div>`).join('')||'<p class="hint">还没有模型调用记录。</p>'}</div>`
 }
 function alertForm(){
  const p=settings.alerts
@@ -868,7 +1038,7 @@ function performanceForm(){
  </form>`
 }
 function localPrefs(){
- return `<div class="simple-row"><span>当前版本<small>独立本机服务 · 仅监听 127.0.0.1</small></span>${tag('v'+settings.version,'green')}</div>
+ return `<div class="simple-row"><span>当前版本<small>独立本机服务 · 仅监听 127.0.0.1</small></span>${tag('v'+settings.version,'ready')}</div>
  ${toggle('startup','登录 Windows 后后台启动',settings.startup.elsewhere?'已有另一份副本设置了登录启动。':settings.startup.supported?'只启动托盘和本机服务，不自动打开工作台。':'请在打包的 Windows 版本中设置。',settings.startup.on,'data-change="startup" '+(settings.startup.supported?'':'disabled'))}
  <div class="block">${section('数据与备份',button('backup','立即备份','download'))}
  <p class="muted">数据库、项目和档案保存在下面的本机目录。自动备份最多留 5 份，手动备份单独保留。备份含个人记录，不要公开分享。</p>
@@ -880,8 +1050,8 @@ function localPrefs(){
 }
 function settingsView(){
  const names=settingNames
- const form={profile:()=>profileForm(settings.profile),ai:aiForm,alerts:alertForm,performance:performanceForm,local:localPrefs}[state.setting]
- return `<div class="settings-layout"><nav class="settings-nav">${ids(names).map(([k,label],i)=>button('setTab',label,['user','route','bell','activity','monitor'][i],k===state.setting?'on':'',k)).join('')}</nav>
+ const form={profile:()=>profileForm(settings.profile),look:appearanceForm,ai:aiForm,alerts:alertForm,performance:performanceForm,local:localPrefs}[state.setting]
+ return `<div class="settings-layout"><nav class="settings-nav">${ids(names).map(([k,label],i)=>button('setTab',label,['user','sun','route','bell','activity','monitor'][i],k===state.setting?'on':'',k)).join('')}</nav>
  <section class="panel settings-content">${section(names[state.setting])}<div id="settingsForm">${form()}</div></section></div>`
 }
 function routeForm(f,p,id){
@@ -920,12 +1090,12 @@ async function saveRoutes(f,p,action){
 
 function metric(label,value,foot=''){return `<div class="metric"><small>${h(label)}</small><b>${h(value)}</b>${foot?`<small>${h(foot)}</small>`:''}</div>`}
 const types={verify:'报名核验',campus:'校内公开来源',index:'公告目录',article:'单份通知'}
-function sourceTone(key){return key==='verified'?'green':['document','notices'].includes(key)?'blue':['ready','historic','empty'].includes(key)?'':'amber'}
+function sourceTone(key){return key==='verified'?'ready':['document','notices'].includes(key)?'neutral':['ready','historic','empty'].includes(key)?'':'caution'}
 function srcName(id){return registry.sources.find(x=>x.id===id)?.name||''}
 function articleLine(r){
- return `<button class="article-row" data-act="article" data-id="${h(r.id)}">${tile(r.local?'file':r.kind==='award'?'award':'globe',r.kind==='change'?'peach':'aqua',18)}
+ return `<button class="article-row" data-act="article" data-id="${h(r.id)}">${tile(r.local?'file':r.kind==='award'?'award':'globe',18)}
  <span><b>${h(r.title)}</b><small>${h([r.local?'仅本机':domain(r.url),r.published||'发布日期待核',r.revision>1?'第 '+r.revision+' 版':''].filter(Boolean).join(' · '))}</small></span>
- ${tag(r.reviewed?'本人已读':r.can_read?changeNames[r.kind]||'有正文':'仅标题',r.reviewed?'':r.kind==='change'||r.revision>1?'amber':r.can_read?'green':'')}${I('right',16)}</button>`
+ ${tag(r.reviewed?'本人已读':r.can_read?changeNames[r.kind]||'有正文':'仅标题',r.reviewed?'':r.kind==='change'||r.revision>1?'caution':r.can_read?'ready':'')}${I('right',16)}</button>`
 }
 function sourceLine(s){
  const may=s.enabled&&s.cool_until<=status.now&&s.last_at<=status.now-60
@@ -944,22 +1114,22 @@ function sourceList(){
  let list=[]
  if(state.sourceTab==='monitor'){
   list=registry.sources.filter(s=>clean(s.name+' '+s.url+' '+s.detail).includes(q)&&(
-   state.sourceKind==='全部'||s.kind===state.sourceKind||state.sourceKind==='exceptions'&&sourceTone(s.status)==='amber'||
-   state.sourceKind==='unseen'&&s.enabled&&!s.last_at&&(s.kind!=='campus'||board.profile.school==='wyu')||state.sourceKind==='own'&&s.origin==='user'||state.sourceKind==='paused'&&!s.enabled))
+   state.sourceKind==='全部'||s.kind===state.sourceKind||state.sourceKind==='exceptions'&&sourceTone(s.status)==='caution'||
+   s.bucket===state.sourceKind||state.sourceKind==='own'&&s.origin==='user'||state.sourceKind==='paused'&&!s.enabled))
  }else if(state.sourceTab==='docs'){
   list=articles.filter(r=>clean(r.title+' '+domain(r.url)).includes(q)&&(state.noticeType==='全部'||r.kind===state.noticeType||state.noticeType==='local'&&r.local||state.noticeType==='content'&&r.can_read))
  }else if(state.sourceTab==='reviews'){
   list=registry.reviews.filter(r=>clean(r.name+' '+r.note+' '+r.category).includes(q))
  }
  let rows=list.slice(0,state.sourcePage).map(r=>state.sourceTab==='monitor'?sourceLine(r):state.sourceTab==='docs'?articleLine(r):
-  `<div class="review-row"><div class="spread">${link(r.url,r.name,'inline-link')||h(r.name)}${tag(r.category,'amber')}</div><p>${h(r.note)}</p></div>`).join('')
- return `<p class="subtle">${list.length} 条记录</p>${rows||empty('没有相符的记录',state.sourceTab==='docs'?'自动采集会分批保存正文，也可以自己导入通知。':'更换关键词或筛选条件试试。')}
+  `<div class="review-row"><div class="spread">${link(r.url,r.name,'inline-link')||h(r.name)}${tag(r.category,'caution')}</div><p>${h(r.note)}</p></div>`).join('')
+ return `<p class="subtle">${list.length} 条记录${state.sourceTab==='monitor'&&list.some(r=>!r.enabled)?'，含 '+list.filter(r=>!r.enabled).length+' 条停用来源':''}</p>${rows||empty('没有相符的记录',state.sourceTab==='docs'?'自动采集会分批保存正文，也可以自己导入通知。':'更换关键词或筛选条件试试。')}
  ${state.sourcePage<list.length?button('moreSources','继续查看','down','btn wide later-sm'):''}`
 }
 function jobBadge(j){
  if(j.outcome)return tag(registry.labels[j.outcome]||'待核对',sourceTone(j.outcome))
  const states={queued:'等待中',running:'进行中',done:'已完成',cancelled:'已取消',failed:'未完成'}
- return tag(states[j.state]||'待核对',j.state==='failed'?'amber':'')
+ return tag(states[j.state]||'待核对',j.state==='failed'?'caution':'')
 }
 function sourcePane(){
  const mode=state.sourceTab
@@ -972,24 +1142,26 @@ function sourcePane(){
    <div class="block">${section('采集记录','','每次执行单独记录是否读到正文、发现通知或核实报名入口。')}
    ${registry.runs.map(x=>`<div class="simple-row"><span><b>${h(srcName(x.source))}</b><small>${stamp(x.at)} · ${x.requests} 次请求 · ${bytes(x.bytes)} · ${(x.ms/1000).toFixed(1)} 秒</small><small>${h(x.detail)}</small></span>${tag(registry.labels[x.status]||'未完成',sourceTone(x.status))}</div>`).join('')||'<p class="muted">尚未产生本机记录。</p>'}</div>`
  }
- const opt=mode==='monitor'?`<select id="sourceKind" aria-label="筛选来源">${ids({'全部':'所有来源',verify:'报名核验',unseen:'尚未检查',campus:'校内公开来源',index:'公告目录',own:'我的来源',exceptions:'需要复核',paused:'已停用'}).map(([k,v])=>`<option value="${k}" ${state.sourceKind===k?'selected':''}>${v}</option>`).join('')}</select>`:
+ const opt=mode==='monitor'?`<select id="sourceKind" aria-label="筛选来源">${ids({'全部':'所有来源',verify:'报名核验',content:'有相关内容',no_recent:'往期或无匹配',blocked:'访问或核验受阻',unseen:'尚未检查',campus:'校内公开来源',index:'公告目录',own:'我的来源',exceptions:'需要复核',paused:'已停用'}).map(([k,v])=>`<option value="${k}" ${state.sourceKind===k?'selected':''}>${v}</option>`).join('')}</select>`:
   mode==='docs'?`<select id="noticeType" aria-label="资料类型">${ids({'全部':'全部材料',local:'本机导入',content:'有正文',...changeNames}).map(([k,v])=>`<option value="${k}" ${state.noticeType===k?'selected':''}>${v}</option>`).join('')}</select>`:''
  return `${mode==='reviews'?note('这里保存了 65 条历史复核意见。来源可能已恢复或再次变化，当前判断以最新核验记录为准。'):''}
  <div class="toolbar later">${searchField('sourceQuery',mode==='docs'?'搜公告标题、域名':'搜索网站或复核意见',state.sourceQuery)}${opt}
  ${mode==='docs'?button('addNotice','导入通知','upload'):mode==='monitor'?button('newsource','添加来源','plus'):''}</div>
  <div id="sourceList">${sourceList()}</div>`
 }
+function coverageView(c){
+ const buckets={content:'有相关内容',no_recent:'往期或无匹配',blocked:'访问或核验受阻',unseen:'尚未检查'}
+ const totals=ids(buckets).map(([key,name])=>`<button data-act="sourceBucket" data-id="${key}" aria-pressed="${state.sourceTab==='monitor'&&state.sourceKind===key}" title="筛选${name}的来源"><i class="${key}"></i>${name}<b>${c[key]}</b></button>`).join('')
+ return `<div class="spread wrap"><strong>已检查 ${c.attempted} / ${c.total} 个启用来源</strong>${c.unseen?button('coverRemaining','补查剩余 '+c.unseen+' 个','scan','link'):''}</div>
+  <div class="coverage-bar" aria-hidden="true">${ids(buckets).map(([key])=>c[key]?`<i class="${key}" style="flex:${c[key]}"></i>`:'').join('')}</div>
+  <div class="coverage-key" role="group" aria-label="按上次采集结果筛选">${totals}</div>`
+}
 function sourcesView(){
  const s=registry.stats,halt=status.pause>status.now,c=registry.coverage
- const active=registry.sources.filter(x=>x.kind==='verify'&&x.status==='verified'&&x.valid_at>status.now-30*3600)
- const seen=registry.sources.filter(x=>x.last_at>status.now-86400)
- const alert=seen.filter(x=>sourceTone(x.status)==='amber')
  return `<section class="panel run-panel"><div class="spread wrap">
  <div class="live-title"><span class="pulse" data-pulse></span><strong data-activity></strong></div>
  ${actions(iconBtn('syncSources','刷新本页','refresh'),button('pauseNow',halt?'恢复采集':'暂停 1 小时',halt?'play':'pause'),button('refreshOne','复核重点入口','scan','btn primary'))}</div>
- <div class="reach"><div class="spread wrap"><strong>已检查 ${c.attempted} / ${c.total} 个启用来源</strong>${c.unseen?button('coverRemaining','补查剩余 '+c.unseen+' 个','scan','link'):tag('本轮已覆盖','green')}</div>
- <progress max="${c.total||1}" value="${c.attempted}" aria-label="启用来源检查进度"></progress>
- <small>发现近期内容 ${c.content} · 往期或无匹配 ${c.no_recent} · 访问或核验受阻 ${c.blocked} · 未检查 ${c.unseen}</small></div>
+ <div id="coverage" class="reach">${coverageView(c)}</div>
  <div class="metrics">${metric('近 24 小时检查',c.recent+' 个来源',s.count+' 条执行记录')}${metric('新增公告与正文',s.added+' 条',s.modified+' 条正文发生变化')}${metric('本机核实规则',c.checked+' 项',board.stats.conditional+' 项还需个人自查')}${metric('今日采集流量',bytes(registry.used),'上限 '+registry.performance.max_mb+' MB')}</div>
  <div class="spread wrap"><small>${h(registry.metrics.offline?'隔离测试 · 自动访问已关闭':'单任务 · 低优先级')} · 内存 ${registry.metrics.memory} MB · 系统负载 ${registry.metrics.cpu}%</small>${button('settings','调整性能','settings','link','performance')}</div></section>
  <section class="panel later source-panel">${tabs({monitor:'来源',docs:'通知与文件',runs:'执行记录',reviews:'历史复核'},'sourceTab',state.sourceTab)}
@@ -998,11 +1170,11 @@ function sourcesView(){
 function inboxView(){
  const dates=inbox.items
  const names={rules:'规则待复核',tasks:'备赛任务',deadline:'报名与赛程',news:'新通知',opportunity:'备赛推荐',article:'正文更新',test:'通道测试'}
- return `<div class="toolbar spread"><div><h2>${status.unread?'有 '+status.unread+' 条未读提醒':'提醒都在这里'}</h2><p class="muted">免打扰 ${h(inbox.prefs.quiet_start)} – ${h(inbox.prefs.quiet_end)} · 每日最多 ${inbox.prefs.limit} 次桌面提醒</p></div>
+ return `<div class="toolbar spread"><div><h2>${status.unread?'有 '+status.unread+' 条未读提醒':'没有未读提醒'}</h2><p class="muted">免打扰 ${h(inbox.prefs.quiet_start)} – ${h(inbox.prefs.quiet_end)} · 每日最多 ${inbox.prefs.limit} 次桌面提醒</p></div>
  ${actions(button('allRead','全部已读','check'),button('settings','推送偏好','settings','btn primary','alerts'))}</div>
  <div class="panel inbox-panel">${dates.map(n=>`<div class="notification ${n.seen?'':'unread'}">
-  ${tile(n.kind==='rules'?'alert':n.kind==='tasks'?'flag':n.kind==='article'?'file':'bell',n.rank===0?'peach':'aqua',20)}
-  <div><div class="spread wrap"><small>${h(names[n.kind])} · ${ago(n.created)} · ${n.snooze>status.now?'稍后 '+stamp(n.snooze):n.seen?'已读':n.sent?'已交给系统':'收件箱'}</small>${!n.seen?tag('未读','green'):''}</div>
+  ${tile(n.kind==='rules'?'alert':n.kind==='tasks'?'flag':n.kind==='article'?'file':'bell',20)}
+  <div><div class="spread wrap"><small>${h(names[n.kind])} · ${ago(n.created)} · ${n.snooze>status.now?'稍后 '+stamp(n.snooze):n.seen?'已读':n.sent?'已交给系统':'收件箱'}</small>${!n.seen?tag('未读','ready'):''}</div>
     <h3>${h(n.title)}</h3><p>${h(n.detail)}</p>
     <div class="actions">${n.event||n.id.startsWith('new-')||n.id.startsWith('revision-')?button('openAlert','查看相关事项','arrow','link',n.id):''}${!n.seen?button('seen','标为已读','','link quiet',n.id)+button('snooze','一小时后提醒','','link quiet',n.id):''}</div></div></div>`).join('')||
  empty('还没有新的提醒','加入备赛后，报名截止、准备任务和需要重新核对的规则都会出现在这里。',nav('events','查看近期比赛','btn primary'),'bell')}</div>`
@@ -1012,12 +1184,12 @@ async function openArticle(id,keep=false){
  const r=entry
  let actionsRow=actions(r.url?link(r.url,'打开出处','btn'):'',!r.can_read?button('readArticle','后台读取正文','download','btn primary',r.id):'',
  r.local?button('newRevision','导入新版','upload','btn',r.id):'',button('followArticle',r.event?'查看关联赛事':'加入赛事库','flag','btn',r.id))
- let body=`<div class="spread wrap">${tag(changeNames[r.kind]||'通知')}${tag(r.local?'本机导入 · 不自动上传':'来源 · '+domain(r.url),'green')}</div>
+ let body=`<div class="spread wrap">${tag(changeNames[r.kind]||'通知')}${tag(r.local?'本机导入 · 不自动上传':'来源 · '+domain(r.url),'ready')}</div>
  <div class="later-sm">${actionsRow}</div>${r.can_read&&r.kind!=='award'?'<div class="later-sm">'+button('personalRule',r.rules?.stale?'核对新版个人规则':r.rules?.saved?'编辑本人核对的规则':'核对条件与截止日','calendar','btn light',r.id)+'</div>':''}
  ${r.changes.length?`<div class="block">${section('与上一版对比')}${r.changes.map(c=>`<h3>${h(c.key)}</h3><div class="before-after"><div><small>旧版</small><p>${h(c.before.join(' ')||'未提取到对应原句')}</p></div><div><small>新版</small><p>${h(c.after.join(' ')||'需要核对是否删除')}</p></div></div>`).join('')}</div>`:''}
  ${r.can_read?`<div class="block">${section('本机提取的原句',tag('第 '+r.revision+' 版'))}${r.sections.slice(0,10).map(s=>`<p class="quote-line">${tag(s.label)} ${h(s.quote)}</p>`).join('')||'<p class="muted">没有提取到明确条款，可以查看下方正文。</p>'}
  <details class="original"><summary>查看本机保存的正文</summary><pre>${h(r.content)}</pre></details>
- <div class="actions later">${button('analyzeArticle','提取规则','spark','btn primary','extract')}${button('analyzeArticle','分析评分与作品','chart','btn','advice')}${!r.reviewed?button('reviewArticle','已阅读并核对','ok','btn',r.id):tag('本人已读','green')}</div></div>`:
+ <div class="actions later">${button('analyzeArticle','提取规则','file','btn primary','extract')}${button('analyzeArticle','分析评分与作品','chart','btn','advice')}${!r.reviewed?button('reviewArticle','已阅读并核对','ok','btn',r.id):tag('本人已读','ready')}</div></div>`:
  note('当前只有公告标题或链接。下载正文后才会进行条款分析，标题不能证明可以报名。')}
  ${insightList(r.insights)}`
  modal(r.title,body,r.published||'日期待核','wide-modal')
@@ -1066,7 +1238,7 @@ async function reuseModal(id){
   const d=eventBy(x.key);if(!d)return ''
   return `<div class="reuse-card"><div class="spread"><h3>${h(d.short)}</h3>${tag(d.label,color(d))}</div>
   <p>${h(x.next_step||('相关能力 · '+x.hits.join('、')))}</p><small>${h(x.limit)}</small>
-  <div class="spread">${tag(x.mode,'amber')}${button('event',arrow('看参赛条件'),'','link',d.key)}</div></div>`
+  <div class="spread">${tag(x.mode,'caution')}${button('event',arrow('看参赛条件'),'','link',d.key)}</div></div>`
  }).join('')||empty('暂未匹配到赛事','尝试补充作品成果、实际场景和技能标签。')}</div>`,
  '只依据作品摘要匹配。旧项目是否允许参赛，仍需逐项核对。','wide-modal')
 }
@@ -1257,7 +1429,12 @@ async function extra(action,id,node){
   const r=await request('article',{op:'follow',id})
   close();await refresh();await showEvent(r.event);break
  }
- case 'sourceTab':state.sourceTab=id;state.sourceQuery='';state.sourceKind='全部';state.noticeType='全部';state.sourcePage=30;el('content').innerHTML=sourcesView();updateLive();break
+ case 'sourceBucket':{
+   Object.assign(state,{sourceTab:'monitor',sourceQuery:'',sourceKind:id===state.sourceKind?'全部':id,sourcePage:30})
+   el('content').innerHTML=sourcesView();updateLive()
+   el('sourceKind').focus({preventScroll:true});el('sourceKind').scrollIntoView({block:'nearest'});break
+  }
+  case 'sourceTab':state.sourceTab=id;state.sourceQuery='';state.sourceKind='全部';state.noticeType='全部';state.sourcePage=30;el('content').innerHTML=sourcesView();updateLive();break
  case 'moreSources':state.sourcePage+=40;el('sourceList').innerHTML=sourceList();break
  case 'syncSources':await refresh();break
  case 'cancelJob':{const r=await request('cancel',{id});await go('sources',true);tell(r.cancelled?'已移出队列':'任务已经开始或结束');break}
@@ -1338,6 +1515,13 @@ async function onChange(i){
 }
 async function submitForm(f,p,action){
  switch(f.dataset.form){
+ case 'poster':{
+   if(!f.preview)throw Error('请等待图片预览完成')
+   if(album().covers[p.event]&&!(await confirmChoice('更换已有封面？','会替换开赛路里这场比赛的缩略图，原照片不会被改动。','更换')))return
+   await updateAlbum({op:'add',event:p.event,caption:p.caption,...f.preview})
+   close();syncAppearance();tell(album().show?'已保存本机封面':'已保存，请在外观里打开自选封面')
+   break
+ }
  case 'profile':{
   p.hours=+p.hours;p.grade=+p.grade;p.skill=+p.skill
   p.weekdays=new FormData(f).getAll('weekdays').map(Number)

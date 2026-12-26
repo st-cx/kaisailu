@@ -8,6 +8,15 @@
 
 > 截图使用独立的演示档案。报名时段、资格和规则随公告变化。新档案没有已确认的报名机会，首次核实来源后才会出现有依据的判断。
 
+<details>
+<summary>查看画报主题</summary>
+
+![画报主题，演示档案](docs/folio.png)
+
+</details>
+
+右上角的太阳和月亮可以切换「暗房」和「画报」。在 **设置 → 外观** 里可以为比赛选封面，应用只保存本机预览。参见[界面设计参考](docs/设计参考.md)。
+
 ## 从发现比赛到交件
 
 1. **填好档案。** 选择学校、学历、年级、专业和兴趣，填每周可用时间、考试周和可做事的时段。没有把握的条件可以留空。
@@ -49,7 +58,7 @@ py -3.13 -m venv .venv
 需要隔离检查时，在启动命令后加 `--offline --no-notify --no-tray --background` 并使用新的档案目录。开发模式下可在本机浏览器访问所选端口。测试中的赛事和模型响应为隔离样本，不需要账户或真实模型费用。
 
 ~~~powershell
-.\.venv\Scripts\python.exe -B -X utf8 tools/build.py release111 --package
+.\.venv\Scripts\python.exe -B -X utf8 tools/build.py release120 --package
 ~~~
 
 每次构建使用新的英文目录名。构建程序按允许的文件类型打包程序、公共资料、系统运行库与协议，输出到 `交付`。不应将整个工程目录或个人档案压缩发布。
@@ -62,6 +71,7 @@ py -3.13 -m venv .venv
 | `app/core/` | 参赛条件、确认问题、项目匹配、阶段日程和规则差异 |
 | `app/board.py`、`app/portfolio.py` | 推荐排序、作品摘要与时间预算 |
 | `app/supervisor.py`、`app/analysis_queue.py` | 后台任务、资源约束、提醒和模型额度 |
+| `app/appearance.py`、`app/web/album.js` | 双主题偏好、本机预览的处理与校验 |
 | `app/web/`、`native/` | 界面、Windows 启动器和安装程序 |
 | `app/resources/`、`tests/` | 公共资料索引、历史来源复核和离线测试 |
 

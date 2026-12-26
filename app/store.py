@@ -19,7 +19,7 @@ from core.contest_hot import CHINA
 HOME = Path(__file__).resolve().parent
 ASSETS = HOME/'resources'
 WEB = HOME/'web'
-VERSION = '1.1.1'
+VERSION = '1.2.0'
 LOCAL_GATEWAY = 'http://127.0.0.1:3425/v1'
 MODEL = 'group/kaisailu'
 
@@ -72,6 +72,7 @@ DEFAULTS={
 
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS covers(event TEXT PRIMARY KEY,caption TEXT NOT NULL,digest TEXT NOT NULL,plate BLOB NOT NULL,thumb BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, data TEXT NOT NULL, modified INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS plans(event TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS answers(event TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -247,6 +248,14 @@ class Store:
                         WHERE id=? AND origin='builtin' AND enabled=1 AND url=? AND status='blocked'
                         AND detail LIKE '目标地址不属于允许的公开网络%'""",
                         (now+delay,key,'http://'+url[8:]))
+                # These publishers changed domains. Preserve user opt-outs, run history and host limits.
+                old_host={'list-yiri-dir-26':'www.c4best.cn','list-yiri-dir-28':'www.dandad.cn',
+                          'list-yiri-dir-40':'www.robocom.com.cn'}.get(key)
+                if old_host and url_host(url)!=old_host:
+                    c.execute("""UPDATE sources SET status='ready',last_at=0,valid_at=0,hits=0,
+                         fail=0,cool_until=0,next_at=?,detail='已更换发布网站，等待重新读取'
+                         WHERE id=? AND origin='builtin' AND url IN (?,?)""",
+                         (now+delay,key,'https://'+old_host+'/','http://'+old_host+'/'))
                 # Keep any opt-out, user URLs, cooldowns and the original run log.
                 c.execute("""UPDATE sources SET url=?,name=?,event=?,priority=?,kind=?,
                     next_at=CASE WHEN last_at=0 OR url<>? THEN min(next_at,?) ELSE next_at END

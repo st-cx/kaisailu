@@ -72,7 +72,7 @@ def profile_from(data):
 
 def compact_decision(d):
     return {k:d[k] for k in ('key','name','short','category','state','label','available','open','edition','due','only','campus','deadline','display_deadline','why',
-                              'checked','days','tags','work','score','reasons','fee','route','needs_team','guide','reuse_hint','active_plan','search','feed','published','source','has_case','has_rubric')}
+                              'checked','days','tags','work','score','reasons','fee','route','needs_team','guide','reuse_hint','active_plan','search','feed','published','source','has_case','has_rubric','unchecked','check_hint')}
 
 def row_summary(r):
     return dict(id=r['id'],title=r['title'],kind=r['kind'],source=r['source'],event=r['event'],url=r['url'],
@@ -136,6 +136,9 @@ def rank(d,profile,feedback,major,interests):
     d['score']=row['match_score']
     top=next(iter(d['projects']),{}) if d['state'] not in ('closed','other','ineligible') else {}
     d['reuse_hint']=dict(name=top.get('name',''),mode=top.get('mode',''),step=top.get('next_step',''))
+    todo=[q for q in d.get('check',{}).get('rows',[]) if q['value']=='unknown']
+    d['unchecked']=len(todo)
+    d['check_hint']=todo[0]['text'] if todo else ''
     d['fee']=d['rule'].get('fee','')
     d['route']=d['rule'].get('role','')
     d['needs_team']=bool(d['rule'].get('team',(1,))[0]>1 and d['state']!='open')
@@ -362,7 +365,7 @@ def plan_display(v,short=False):
     fields=('changes','inactive','done','total','percent','upcoming','missing','can_accept','can_switch')
     row={k:v[k] for k in fields if k in v}
     row.update(event=v['d']['key'],name=v['d']['short'],outcome=v['plan']['outcome'] if v['plan'] else '',status=v['d']['label'],
-               deadline=v['d']['deadline'],paused=v['plan'] and v['plan']['paused'],project=v['project'] and v['project']['name'])
+               deadline=v['d'].get('display_deadline') or v['d']['deadline'],paused=v['plan'] and v['plan']['paused'],project=v['project'] and v['project']['name'])
     if not short:
         row.update({k:v[k] for k in ('plan','signature','tasks','options','steps')})
     return row
@@ -373,8 +376,11 @@ def answer_cards(d,v):
           'today':'今天是公告给出的最后一天，请马上向承办方确认时刻。','closed':'这一轮报名已经结束。','watch':'暂时没有确认开放的入口。',
           'ineligible':'当前条件不符合要求。','review':'暂时无法确认可以报名。','upcoming':'报名还没有开始。','other':'这条信息不属于大学生报名入口。',
           'changed':'需要重新核对届次和赛道。'}.get(state,'请先核对原文。')
+    if state=='conditional' and d.get('unchecked'):
+        lead=f"报名前还要确认 {d['unchecked']} 项条件。"
     if state=='missing' and d.get('check',{}).get('rows'):
-        lead='先确认本校报名入口，再决定是否参加。' if d['key']=='english-neccs' else '先核实专业范围，再决定是否准备。'
+        lead={'campus':'先查本校报名入口。','major':'先核对专业范围。','entity':'先核对企业注册信息。'}.get(
+                d['rule'].get('prerequisite'),'先核对必要条件。')
     if state=='personal' and not d.get('personal_ready'):
         lead='还不能确认资格，请补充个人条件。' if d['label']=='待补个人条件' else '已核对个人记录，截止时间和官方资格仍需确认。'
     first=d['projects'][0] if d['projects'] else None

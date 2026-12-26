@@ -1,4 +1,5 @@
 const paths={
+ moon:'M21 13.1A9.1 9.1 0 1 1 10.9 3 7.8 7.8 0 0 0 21 13.1Z',
  sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5 M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
  today:'M3 4h7v7H3zM14 4h7v4h-7zM3 15h7v5H3zM14 12h7v8h-7z',
  compass:'M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0M16.6 7.4l-2.9 6.3-6.3 2.9 2.9-6.3z',
@@ -15,8 +16,8 @@ const paths={
  clock:'M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0M12 6v6l4 2',
  calendar:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',
  bulb:'M9 18c0-4-4-5-4-9a7 7 0 0 1 14 0c0 4-4 5-4 9H9m1 3h4',
- spark:'M10 4c1.5 6 2 7 8 8.5-6 1.5-6.5 2-8 8-1.5-6-2-6.5-8-8C8 11 8.5 10 10 4zm9-2v6m-3-3h6m-3 12v5m-2.5-2.5h5',
  monitor:'M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2m8 15v3m-5 0h10M2 14h20',
+ picture:'M4 4H20V20H4ZM4 16l5-5 4 4 3-3 4 4M14.5 8.5a1.4 1.4 0 1 0 2.8 0 1.4 1.4 0 1 0-2.8 0',
  camera:'M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
  code:'M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18',
  cube:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
@@ -52,4 +53,4 @@ const paths={
  bookMark:'M6 3h12v18l-6-4-6 4z',
  refreshClock:'M3 10a9 9 0 1 1 1 7M3 4v6h6m3-3v6l4 2'
 };
-export function icon(name,size=18){return '<svg class="ic" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="'+(name==='more'?3:1.8)+'" stroke-linejoin="round" stroke-linecap="round"><path d="'+(paths[name]||paths.info)+'"/></svg>'}
+export function icon(name,size=18){return '<svg class="ic" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="'+(name==='more'?3:1.7)+'" stroke-linejoin="round" stroke-linecap="round"><path d="'+(paths[name]||paths.info)+'"/></svg>'}

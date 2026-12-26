@@ -159,7 +159,7 @@ def assess(notice, profile, now, rule, team=0):
         if not low<=team<=high:
             return 'ineligible',f'当前填了 {team} 名学生，该赛道要求 {low} 至 {high} 人。请先调整队伍。'
     if region=='conditional' or rule.get('team') or r.get('conditions'):
-        return 'conditional',('已核对学籍地区和学历。' if level and r.get('eligible_levels') else '已核对开放范围。')+'仍需逐项确认下列条件。'
+        return 'conditional',('学籍地区和学历符合公告范围。' if level and r.get('eligible_levels') else '公告的开放范围与你的档案相符。')
     return 'open','按已填写的信息，符合公告列明的条件。报名结果以承办方审核为准。'
 
 def anchors(notice):
@@ -243,6 +243,19 @@ def reuse_step(key,bag,kind):
     """Match a usable deliverable, not an isolated generic word in a project description."""
     def has(*words):return any(contains(bag,w) for w in words)
     if kind=='practice' and key not in ('mati-undergrad','english-neccs'):return None
+    if key=='lanqiao-visual':
+        if kind not in ('software','design','research'):return None
+        if has('信息可视化','数据可视化','图表','仪表板'):
+            return '选一组权属清楚的数据，重新绘制信息图。写出变量、单位和来源，用样本测试读者能否看懂。'
+        if kind not in ('software','design') or not has('交互','界面','信息核验','选片','拍摄','用户流程','ui设计'):return None
+        if has('拍摄','选片'):
+            return '以拍摄或选片流程为题，重画一组匿名的交互稿。不要放地图、旧界面、原标志或已授权的照片。'
+        if has('信息核验'):
+            return '以学生收到改期通知为题，独立设计一套查证、对照、调整日程的界面。不用旧截图、真实姓名、学校或已授权素材。'
+        return '找一个真实操作难点，重画开始、输入、出错和完成四个画面。不要把旧项目截图当作新作品。'
+    if key=='lanqiao-model':
+        if kind not in ('hardware','research','software') or not has('mworks','多领域仿真','控制算法','系统仿真'):return None
+        return '梳理对象、控制器和可测参数，在 MWORKS 中重建至少三个领域的联合仿真，验证模型能否独立运行。'
     if key=='english-neccs':
         if not has('英语','英文','听力','外语','精听') or not has('练习','训练','学习','精听','复习','错题'):return None
         return '仅用于赛前练习。按近年 C 类题型计时，标记听力、阅读和翻译错因，再按错因回练。'
@@ -326,7 +339,7 @@ def reuse_step(key,bag,kind):
 
 PHOTO_TRACKS={'air-photo','air-expo','global-sony-single','global-sony-series','global-ca-photography',
               'photo-citizen','photo-travel','photo-youth','photo-beauty'}
-NEW_WORK={'guide-14','guide-6','guide-13','global-cosmo','global-swift','cdec-silk','cdec-sky'}
+NEW_WORK={'lanqiao-visual','lanqiao-model','guide-14','guide-6','guide-13','global-cosmo','global-swift','cdec-silk','cdec-sky'}
 
 @lru_cache(maxsize=960)
 def project_profile(name,summary,tags):
@@ -352,6 +365,7 @@ def affinity(key,tags,kind,name,summary,labels):
     if key=='global-sony-single' and '2026' not in bag and re.search(r'20(?:[01]\d|2[0-57-9])年?拍摄',bag):return None
     if key=='guide-6' and kind=='design':return None
     strength=10*len(hits)+sum(4 for k in hits if contains(hint,k))
+    if key=='lanqiao-visual' and re.search('交互设计|数据可视化|信息可视化|信息核验|界面|选片|摄影',hint):strength+=20
     if key=='data-gd' and re.search('信息核验|数据质量|推荐|数据集|统计分析',hint):strength+=42
     if key=='global-cosmo' and re.search('校园|备赛|学生|同学|课表|复习',hint):strength+=46
     if key=='guide-14' and re.search('听力|摄影|影像|健康',hint):strength+=25
@@ -382,6 +396,9 @@ def match_projects(projects,tags,rule,key):
         elif key=='mati-undergrad':
             mode='仅供训练'
             limit='现场独立解题，训练代码不能作为参赛作品提交。'
+        elif key in ('lanqiao-visual','lanqiao-model'):
+            mode='仅借鉴'
+            limit='已商用或已授权他人使用的作品不能直接交。'+limit
         elif key in NEW_WORK:mode='仅借鉴'
         elif key in PHOTO_TRACKS:mode='核对旧赛授权' if status=='entered' else '选片待核'
         elif key=='data-gd':mode='自拟题素材'
@@ -430,7 +447,10 @@ def decision(event,profile,now,projects=(),anchor=None,team=0):
         if check.get('blockers'):
             state,why='ineligible','根据你的自查，'+check['blockers'][0]['help']
         elif rule.get('prerequisite') and any(x['key']==rule['prerequisite'] and x['value']!='yes' for x in check.get('rows',[])):
-            state,why='missing','先确认硬性前提。'+next(x['text'] for x in check['rows'] if x['key']==rule['prerequisite'])
+            reasons={'campus':'尚未确认本校是否开设本届 C 类，校内报名可能提前截止。',
+                     'major':'你的专业能否参赛尚未确认，请先向专项组核实。',
+                     'entity':'尚未确认是否有符合成立日期要求的注册法律实体。'}
+            state,why='missing',reasons.get(rule['prerequisite'],'请先确认报名的必要条件。')
         elif check.get('complete'):
             state,why='open','你已确认列出的个人条件。提交材料前仍要核对校内节点和官方审核要求。'
     evidence=[safe_link(url) for url in (reg.get('evidence_urls') or [])]
@@ -503,6 +523,11 @@ def adjust(row,d,profile,feedback):
     if key=='data-gd' and d['projects']:
         delta+=15
         reasons.insert(0,'可从现有项目提炼数据问题')
+    if key=='lanqiao-visual':
+        reasons.append('交互或信息图需要单独核查历史授权')
+    if key=='lanqiao-model' and not d['projects']:
+        delta-=34
+        reasons.append('还未发现符合要求的装备仿真，需掌握 MWORKS 或找队友')
     if key in ('cdec-silk','cdec-sky'):
         delta-=12
         reasons.append('需要按专项命题重新创作并存证')
