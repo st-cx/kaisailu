@@ -1,0 +1,74 @@
+[
+  {
+    "id": "fotobang",
+    "name": "中国摄影出版传媒 · 正在征稿",
+    "url": "https://zg.fotobang.com/",
+    "kind": "index",
+    "event": "",
+    "priority": 44
+  },
+  {
+    "id": "cpanet",
+    "name": "中国摄影家协会 · 征稿",
+    "url": "https://zg.cpanet.cn/",
+    "kind": "index",
+    "event": "",
+    "priority": 44
+  },
+  {
+    "id": "gdphoto",
+    "name": "广东省摄影家协会 · 协会赛事",
+    "url": "https://www.gdphoto.cn/",
+    "kind": "index",
+    "event": "",
+    "priority": 44
+  },
+  {
+    "id": "service",
+    "name": "大学生服务外包创新创业大赛 · 公告",
+    "url": "https://www.fwwb.org.cn/public/index",
+    "kind": "index",
+    "event": "guide-11",
+    "priority": 44
+  },
+  {
+    "id": "wyu-main",
+    "name": "五邑大学 · 校级通知",
+    "url": "https://www.wyu.edu.cn/list_wuzhaiyao.jsp?urltype=tree.TreeTempUrl&wbtreeid=1108",
+    "kind": "campus",
+    "event": "",
+    "priority": 60
+  },
+  {
+    "id": "wyu-youth",
+    "name": "五邑大学 · 团委通知",
+    "url": "https://www.wyu.edu.cn/tuanwei/tzgg.htm",
+    "kind": "campus",
+    "event": "",
+    "priority": 60
+  },
+  {
+    "id": "wyu-sie",
+    "name": "五邑大学 · 国际教育学院",
+    "url": "https://www.wyu.edu.cn/sie/index/tzgg.htm",
+    "kind": "campus",
+    "event": "",
+    "priority": 60
+  },
+  {
+    "id": "wyu-innovation",
+    "name": "五邑大学 · 国际教育学院创新创业",
+    "url": "https://www.wyu.edu.cn/sie/xsgz/cxcy.htm",
+    "kind": "campus",
+    "event": "",
+    "priority": 60
+  },
+  {
+    "id": "service-news",
+    "name": "大学生服务外包创新创业大赛 · 最新动态",
+    "url": "https://www.fwwb.org.cn/news/index",
+    "kind": "index",
+    "event": "guide-11",
+    "priority": 42
+  }
+]

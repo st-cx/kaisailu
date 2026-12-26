@@ -1,0 +1,14 @@
+开赛路 / Kaisailu
+Required Notice: Copyright (c) 2026 st-cx
+
+Original application code and artwork are distributed under the PolyForm
+Noncommercial License 1.0.0. See LICENSE. Third-party works, marks,
+competition materials and sites retain their respective rights and terms.
+No affiliation with competition organizers or universities is implied.
+
+Windows packages include a CPython runtime, which retains its own license
+in runtime/LICENSE.txt. Component licenses are preserved under
+runtime/packages/<distribution>.dist-info/. See runtime/versions.txt for
+the exact release versions. These licenses apply independently to CPython,
+Beautiful Soup, Soup Sieve, typing_extensions, tzdata, pypdf and psutil.
+The noncommercial terms do not replace any third-party license.
